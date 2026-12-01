@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 
 from worklens.periods import (
+    Kind,
     Period,
     custom_period,
     last_complete_period,
@@ -128,8 +129,8 @@ def test_resolve_tz() -> None:
         resolve_tz("Not/AZone")
 
 
-def make(kind: str, start: datetime, end: datetime) -> Period:
-    return Period(start=start, end=end, kind=kind)  # type: ignore[arg-type]
+def make(kind: Kind, start: datetime, end: datetime) -> Period:
+    return Period(start=start, end=end, kind=kind)
 
 
 def test_label_vi_week() -> None:

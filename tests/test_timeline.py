@@ -120,3 +120,23 @@ def test_clip_straddling_berlin_dst_night_into_day_periods() -> None:
     # 23:00 CET -> 04:00 CEST = 4h elapsed: 60 min on Saturday, 3h on Sunday
     assert total_minutes(clip([seg], sat)) == 60
     assert total_minutes(clip([seg], sun)) == 180
+
+
+def test_tail_on_berlin_fall_back_night() -> None:
+    ber = ZoneInfo("Europe/Berlin")
+    # 02:59 CEST (fold=0) + 2 min tail is 2 elapsed minutes, not 62
+    segs = segments_from_timestamps([datetime(2026, 10, 25, 2, 59, tzinfo=ber)], tail_min=2)
+    assert total_minutes(segs) == 2
+
+
+def test_gap_across_berlin_fall_back_hour() -> None:
+    ber = ZoneInfo("Europe/Berlin")
+    # 02:50 CEST (00:50Z) -> 02:05 CET (01:05Z, fold=1) are 15 min apart: one segment
+    a = datetime(2026, 10, 25, 2, 50, tzinfo=ber)
+    b = datetime(2026, 10, 25, 2, 5, fold=1, tzinfo=ber)
+    assert total_minutes(segments_from_timestamps([a, b])) == 15 + 2
+    # 02:05 CEST (00:05Z) -> 02:50 CET (01:50Z, fold=1) are 105 min apart: split
+    c = datetime(2026, 10, 25, 2, 5, tzinfo=ber)
+    d = datetime(2026, 10, 25, 2, 50, fold=1, tzinfo=ber)
+    segs = segments_from_timestamps([c, d])
+    assert len(segs) == 2 and total_minutes(segs) == 4

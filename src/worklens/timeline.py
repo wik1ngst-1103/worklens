@@ -29,13 +29,13 @@ def segments_from_timestamps(
     """
     if not ts:
         return []
-    ordered = sorted(ts, key=_utc)
+    ordered = sorted(_utc(t) for t in ts)  # tail/gap math on instants, not wall time
     gap = timedelta(minutes=idle_gap_min)
     tail = timedelta(minutes=tail_min)
     segs: list[Segment] = []
     first = prev = ordered[0]
     for t in ordered[1:]:
-        if _utc(t) - _utc(prev) > gap:
+        if t - prev > gap:
             segs.append(Segment(first, prev + tail))
             first = t
         prev = t
