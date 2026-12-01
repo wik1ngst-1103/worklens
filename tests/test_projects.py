@@ -188,3 +188,19 @@ def test_real_git_worktree(tmp_path: Path) -> None:
         ref = resolve_project(str(cwd), aliases={})
         assert Path(ref.id).resolve() == root
         assert ref.name == "main-repo"
+
+
+def test_git_root_adopts_windows_style_of_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("worklens.projects._dir_exists", lambda _cwd: True)
+    git = FakeGit({COMMON: "c:/repo/.git"})
+    via_git = resolve_project("C:\\repo\\src", aliases={}, git_runner=git)
+    no_git = resolve_project("C:\\repo\\.claude\\worktrees\\x", aliases={})
+    assert via_git == ProjectRef(id="C:\\repo", name="repo")
+    assert via_git.id == no_git.id
+
+
+def test_toplevel_adopts_windows_style_of_cwd(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("worklens.projects._dir_exists", lambda _cwd: True)
+    git = FakeGit({COMMON: "C:/repo/.git/modules/m", TOPLEVEL: "C:/repo/m"})
+    ref = resolve_project("C:\\repo\\m\\src", aliases={}, git_runner=git)
+    assert ref == ProjectRef(id="C:\\repo\\m", name="m")

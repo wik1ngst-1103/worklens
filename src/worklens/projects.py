@@ -58,6 +58,15 @@ def _ref(root: str) -> ProjectRef:
     return ProjectRef(id=pid, name=_basename(pid) or "unknown")
 
 
+def _adopt_style(root: str, cwd: str) -> str:
+    """Make a git-derived root use the separator and drive-letter style of ``cwd``."""
+    if _DRIVE_RE.match(cwd) or (("\\" in cwd) and ("/" not in cwd)):
+        root = root.replace("/", "\\")
+        if _DRIVE_RE.match(cwd) and _DRIVE_RE.match(root):
+            root = cwd[0] + root[1:]
+    return root
+
+
 def _norm(path: str, fold: bool) -> str:
     out = _strip(path).replace("\\", "/")
     return out.lower() if fold else out
@@ -71,6 +80,13 @@ def _match_alias(cwd: str, aliases: dict[str, str]) -> str | None:
         if fnmatch.fnmatchcase(target, pat.lower() if fold else pat):
             return name
     return None
+
+
+def _dir_exists(cwd: str) -> bool:
+    try:
+        return Path(cwd).is_dir()
+    except (OSError, ValueError):
+        return False
 
 
 def _git_root(cwd: str, runner: GitRunner) -> str | None:
@@ -112,14 +128,10 @@ def resolve_project(
     if alias is not None:
         return ProjectRef(id="alias:" + alias, name=alias)
 
-    try:
-        exists = Path(cwd).is_dir()
-    except (OSError, ValueError):
-        exists = False
-    if exists:
+    if _dir_exists(cwd):
         root = _git_root(cwd, git_runner or default_git_runner)
         if root:
-            return _ref(root)
+            return _ref(_adopt_style(root, cwd))
 
     match = _CLAUDE_WT_RE.match(cwd)
     if match:
