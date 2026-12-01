@@ -48,6 +48,9 @@ FAKE: dict[str, str] = {
     "PASS": "hunter2-not-a-real-pw",
     "PASS2": "letmein-fake-value",
     "HIGH": _rand(40, ALNUM + "+/"),
+    # AWS-secret-access-key shape: 40 chars of base64 with '/' inside.
+    "AWS_SECRET": _rand(13) + "/" + _rand(7) + "/" + _rand(18),
+    "SLASHPW": "abc/def" + "+g==",
 }
 _PLACEHOLDER = re.compile(r"\{([A-Z0-9_]+)\}")
 
@@ -126,6 +129,48 @@ def test_pem_block_redacted() -> None:
     for line in body.splitlines():
         assert line not in out
     assert out == f"key:\n{REDACTED}\nafter"
+
+
+def test_pgp_private_key_block_redacted() -> None:
+    body = "\n".join(_rand(64, ALNUM + "+/") for _ in range(4))
+    head = "-----BEGIN " + "PGP PRIVATE KEY BLOCK-----"
+    tail = "-----END " + "PGP PRIVATE KEY BLOCK-----"
+    pgp = head + "\nVersion: GnuPG v2\nComment: fake-test-key\n\n" + body + "\n=abcd\n" + tail
+    out = redact_text(f"key:\n{pgp}\nafter")
+    assert out == f"key:\n{REDACTED}\nafter"
+
+
+def test_encrypted_pem_headers_redacted() -> None:
+    body = "\n".join(_rand(64, ALNUM + "+/") for _ in range(3))
+    pem = (
+        "-----BEGIN " + "RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\n"
+        "DEK-Info: AES-128-CBC,0123456789ABCDEF\n\n" + body + "\n-----END " + "RSA PRIVATE KEY-----"
+    )
+    assert redact_text(pem + " done") == REDACTED + " done"
+
+
+def test_base64_with_slashes_redacted() -> None:
+    aws_doc = "wJalrXUtnFEMI" + "/K7MDENG/" + "bPxRfiCY" + "EXAMPLEKEY"
+    assert redact_text(f"the key {aws_doc} ok") == f"the key {REDACTED} ok"
+    mixed = "AbCdEfGhIjKlMnOpQrStUvWxYz012345" + "/abcdEFGH"
+    assert redact_text(f"x {mixed} y") == f"x {REDACTED} y"
+
+
+def test_bash_credential_flags() -> None:
+    assert redact_text("curl -u admin:pw1 https://x.io") == "curl -u admin:[REDACTED] https://x.io"
+    assert redact_text("curl --user admin:pw1 x") == "curl --user admin:[REDACTED] x"
+    assert redact_text("mysql -u root -ps3cret db") == "mysql -u root -p[REDACTED] db"
+    assert redact_text("sshpass -p pw1 ssh host") == "sshpass -p [REDACTED] ssh host"
+    assert redact_text("ssh -p 2222 host && ls -p") == "ssh -p 2222 host && ls -p"
+
+
+def test_url_password_with_slash() -> None:
+    out = redact_text("postgres://u:" + "abc/def" + "+g==@db/app")
+    assert out == "postgres://[REDACTED]@db/app"
+    out = redact_text('{"url": "postgres://u:p@db/app", "mail": "a@b.com"}')
+    assert out == '{"url": "postgres://[REDACTED]@db/app", "mail": "a@b.com"}'
+    text = "GET https://registry.example.org:443/@types/node"
+    assert redact_text(text) == text
 
 
 def test_truncated_pem_block_redacted() -> None:
@@ -212,6 +257,20 @@ def test_paths_relativized_windows() -> None:
     assert out == "cp a.txt ."
 
 
+def test_paths_username_with_spaces() -> None:
+    out = redact_text("edit C:\\Users\\John Doe\\proj\\a.py")
+    assert out == "edit ~\\proj\\a.py"
+    out = redact_text(
+        "edit C:\\Users\\John Doe\\proj\\a.py", project_root="C:\\Users\\John Doe\\proj"
+    )
+    assert out == "edit a.py"
+    assert redact_text("open /Users/Jane Q Smith/notes/x.md") == "open ~/notes/x.md"
+    out = redact_text("ls /home/John Doe/proj/src/a.py", project_root="/home/John Doe/proj")
+    assert out == "ls src/a.py"
+    # prose after a single-word user path is not swallowed
+    assert redact_text("cd /home/alice and C:\\Users\\bob") == "cd ~ and ~"
+
+
 def test_paths_wsl_unc_home() -> None:
     out = redact_text("open \\\\wsl$\\Ubuntu\\home\\alice\\notes\\todo.md")
     assert out == "open ~\\notes\\todo.md"
@@ -279,7 +338,18 @@ def test_large_input_fast() -> None:
     out = redact_text(big, project_root="/home/alice")
     assert time.perf_counter() - start < 1.0
     assert FAKE["SK_ANT"] not in out
-    for pathological in ("a" * 200_000, "token" * 40_000, "/home/" * 30_000, "x=" * 100_000):
+    pathological_inputs = (
+        "a" * 200_000,
+        "token" * 40_000,
+        "/home/" * 30_000,
+        "x=" * 100_000,
+        ("-----BEGIN " + "PRIVATE KEY-----x") * 7_000,
+        "a://b:" * 33_000,
+        "mysql -p" * 25_000,
+        "C:\\Users\\a b " * 15_000,
+        "/home/a b c d e " * 12_000,
+    )
+    for pathological in pathological_inputs:
         start = time.perf_counter()
         redact_text(pathological)
         assert time.perf_counter() - start < 1.0, pathological[:10]

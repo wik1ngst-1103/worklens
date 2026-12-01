@@ -32,10 +32,13 @@ _PATH_CHARS = r"""[^\s"'`<>|;,(){}*?:]"""
 
 # --- 2. PEM + token shapes -------------------------------------------------------------
 
+# Linear: possessive header lines + base64 body (no '-', so the body stops at the END
+# line), then an optional END line. A truncated block (no END) still has its body eaten.
 _PEM = re.compile(
-    r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY-----"
-    r"(?:.*?-----END [A-Z0-9 ]{0,40}PRIVATE KEY-----|[A-Za-z0-9+/=\s:,]*+)",
-    re.DOTALL,
+    r"-----BEGIN [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----[ \t]*+\r?\n?"
+    r"(?:[A-Za-z][A-Za-z0-9-]*+:[^\n]*+\n)*+"  # Proc-Type / DEK-Info / Version headers
+    r"[A-Za-z0-9+/=\s:,.]*+"
+    r"(?:-----END [A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?-----)?"
 )
 
 _B = r"(?<![A-Za-z0-9_-])"  # left boundary for token shapes
@@ -61,7 +64,13 @@ _TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
 
 # --- 3. structural secrets ---------------------------------------------------------------
 
-_URL_CREDS = re.compile(r"(?P<scheme>\b[A-Za-z][A-Za-z0-9+.-]{0,30}://)[^\s/@:]++:[^\s/]*@")
+# scheme://user: then the rest of the token, possessively; the callback redacts up to the
+# LAST '@' (passwords may contain '/', '@', '+', '=').
+_URL_CREDS = re.compile(
+    r"(?P<scheme>\b[A-Za-z][A-Za-z0-9+.-]{0,30}://)[^\s/@:\"'<>]++:[^\s\"'<>]*+"
+)
+
+_HOST_PORT = re.compile(r"[^:]*+:[0-9]{1,5}")
 
 _AUTH_HEADER = re.compile(
     r"(?P<head>\b(?:Proxy-)?Authorization\\?[\"']?\s*+[:=]\s*+\\?[\"']?)"
@@ -89,6 +98,14 @@ _KV_VALUE = re.compile(
 _TYPE_HINTS = frozenset(
     {"str", "int", "bytes", "bool", "None", "SecretStr", "string", "number", "Any", "object"}
 )
+# curl -u user:pw / --user user:pw  -> keep the user part.
+_USER_PASS_FLAG = re.compile(
+    r"(?P<head>(?<![\w-])(?:-u|--user)(?:\s++|=)[\"']?+[^\s:\"']++:)(?P<pw>[^\s\"']++)"
+)
+_SSHPASS = re.compile(r"(?P<head>\bsshpass\s++-p[ \t]*+)(?P<pw>[^\s\"']++)")
+# mysql-family command segment (up to a newline / pipe / ;/&); -pPASSWORD inside it.
+_MYSQL_CMD = re.compile(r"\b(?:mysql|mysqldump|mysqladmin|mariadb)\b[^\n|;&]*+")
+_MYSQL_P = re.compile(r"(?<=\s)-p(?P<pw>[^\s\"']++)")
 _FLAG_SECRET = re.compile(
     r"(?P<flag>(?<![\w-])--?(?:password|passwd|pass|token|secret|api-key|api_key|apikey)\s++)"
     r"(?P<val>\[REDACTED\]|[^\s\"'-][^\s\"']*+)"
@@ -104,9 +121,14 @@ _IDENTIFIER = re.compile(
     r"|[A-Z][A-Z0-9]*+(?:_[A-Z0-9]++)++"  # SCREAMING_SNAKE
     r"|[A-Za-z][a-z]++(?:[A-Z][a-z]++|[0-9]{1,3})++"  # CamelCase
 )
+# A "path-like" segment: lowercase/kebab/snake/dotted words, CamelCase whose humps all
+# have >= 2 lowercase letters, or a short ALLCAPS word; optional .ext suffixes. Random
+# base64 segments (e.g. "wJalrXUtnFEMI", "K7MDENG") do not qualify.
 _PATH_SEGMENT = re.compile(
-    r"@?[a-z0-9]++(?:[_.-][a-z0-9]++)*+"
-    r"|@?[A-Za-z][a-z0-9]*+(?:[A-Z][a-z0-9]*+)*+(?:[_.-][A-Za-z0-9]++)*+"
+    r"@?(?:[a-z0-9]++(?:[_-][a-z0-9]++)*+"
+    r"|[A-Z]?[a-z]{2,}+(?:[A-Z][a-z]{2,}+|[0-9]{1,3}+)*+"
+    r"|[A-Z]{2,12}+)"
+    r"(?:\.[A-Za-z0-9]++)*+"
 )
 _ENTROPY_MIN = 4.0
 
@@ -120,12 +142,18 @@ _EMAIL = re.compile(
 # --- 6. paths --------------------------------------------------------------------------------
 
 _POSIX_ROOTS = "home|Users|mnt|opt|var|etc|tmp|srv|root|media|usr|private|Volumes|data|workspace"
+# A home-dir user name containing spaces ("John Doe"): 2-4 words, only when a path
+# separator follows, so ordinary prose after a path is not swallowed.
+_SPACED_USER = r"[^\s\"'`<>|;,(){}*?:/\\]++(?: [^\s\"'`<>|;,(){}*?:/\\]++){1,3}(?=[/\\])"
 _ABS_PATH = re.compile(
     # POSIX path under a known root; not inside a URL (but file:// is rewritten).
-    r"(?P<posix>(?:(?<=file://)|(?<![\w.~/\\]))/(?:" + _POSIX_ROOTS + r")(?![\w.$-])"
+    r"(?P<posix>(?:(?<=file://)|(?<![\w.~/\\]))/"
+    r"(?:(?:home|Users)/" + _SPACED_USER + r"|(?:" + _POSIX_ROOTS + r")(?![\w.$-]))"
     r"(?:/" + _PATH_CHARS + r"*+)?)"
     # Drive letter path: C:\..., C:/..., C:\\... (JSON-escaped)
-    r"|(?P<drive>(?<![\w/\\])[A-Za-z]:(?:\\{1,2}|/)(?:" + _PATH_CHARS + r")*+)"
+    r"|(?P<drive>(?<![\w/\\])[A-Za-z]:(?:\\{1,2}|/)"
+    r"(?:[Uu][Ss][Ee][Rr][Ss](?:\\{1,2}|/)" + _SPACED_USER + r")?"
+    r"(?:" + _PATH_CHARS + r")*+)"
     # UNC path: \\server\share\...
     r"|(?P<unc>(?<![\w/\\])\\\\(?:\\\\)?[A-Za-z0-9._$-]++\\{1,2}(?:" + _PATH_CHARS + r")*+)"
 )
@@ -154,7 +182,22 @@ def _sub_entropy(m: re.Match[str]) -> str:
 
 
 def _sub_url_creds(m: re.Match[str]) -> str:
-    return m.group("scheme") + REDACTED + "@"
+    whole = m.group(0)
+    at = whole.rfind("@")
+    if at < 0:
+        return whole
+    authority = whole[len(m.group("scheme")) : at].split("/", 1)
+    if len(authority) == 2 and _HOST_PORT.fullmatch(authority[0]):
+        return whole  # host:port/...@... is a URL path containing '@', not credentials
+    return m.group("scheme") + REDACTED + whole[at:]
+
+
+def _sub_head_pw(m: re.Match[str]) -> str:
+    return m.group("head") + REDACTED
+
+
+def _sub_mysql(m: re.Match[str]) -> str:
+    return _MYSQL_P.sub(lambda p: "-p" + REDACTED, m.group(0))
 
 
 def _sub_auth(m: re.Match[str]) -> str:
@@ -228,7 +271,10 @@ def _current_home() -> str:
         return ""
 
 
-def _home_len(kind: str, anchor: str, segs: list[str]) -> int | None:
+_Parsed = tuple[str, str, list[str]]
+
+
+def _home_len(kind: str, anchor: str, segs: list[str], home: _Parsed | None) -> int | None:
     low = [s.lower() for s in segs]
     if kind == "posix":
         if len(segs) >= 2 and segs[0] in ("home", "Users"):
@@ -243,11 +289,10 @@ def _home_len(kind: str, anchor: str, segs: list[str]) -> int | None:
             return 3
         if len(segs) >= 2 and low[1] == "root":
             return 2
-    home = _current_home()
-    return _prefix_len((kind, anchor, segs), _split_abs(home)) if home else None
+    return _prefix_len((kind, anchor, segs), home)
 
 
-def _rewrite_path(raw: str, root: tuple[str, str, list[str]] | None) -> str:
+def _rewrite_path(raw: str, root: _Parsed | None, home: _Parsed | None) -> str:
     parsed = _split_abs(raw)
     if parsed is None:
         return raw
@@ -257,7 +302,7 @@ def _rewrite_path(raw: str, root: tuple[str, str, list[str]] | None) -> str:
     if n is not None and root is not None and root[2]:
         rest = segs[n:]
         return sep.join(rest) if rest else "."
-    n = _home_len(kind, anchor, segs)
+    n = _home_len(kind, anchor, segs, home)
     if n is not None:
         rest = segs[n:]
         return "~" + sep + sep.join(rest) if rest else "~"
@@ -266,11 +311,13 @@ def _rewrite_path(raw: str, root: tuple[str, str, list[str]] | None) -> str:
 
 def _redact_paths(text: str, project_root: str | None) -> str:
     root = _split_abs(project_root) if project_root else None
+    home_str = _current_home()  # resolved once per call, not per match
+    home = _split_abs(home_str) if home_str else None
 
     def sub(m: re.Match[str]) -> str:
         raw = m.group(0)
         stripped = raw.rstrip(_PATH_TRAILING)
-        return _rewrite_path(stripped, root) + raw[len(stripped) :]
+        return _rewrite_path(stripped, root, home) + raw[len(stripped) :]
 
     return _ABS_PATH.sub(sub, text)
 
@@ -301,6 +348,9 @@ def redact_text(
         text = rx.sub(REDACTED, text)
     text = _URL_CREDS.sub(_sub_url_creds, text)
     text = _AUTH_HEADER.sub(_sub_auth, text)
+    text = _USER_PASS_FLAG.sub(_sub_head_pw, text)
+    text = _SSHPASS.sub(_sub_head_pw, text)
+    text = _MYSQL_CMD.sub(_sub_mysql, text)
     text = _FLAG_SECRET.sub(_sub_flag, text)
     text = _redact_key_values(text)
     text = _CANDIDATE.sub(_sub_entropy, text)
