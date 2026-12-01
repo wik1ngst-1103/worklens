@@ -174,3 +174,51 @@ def test_label_en_variants() -> None:
         make("custom", d(2025, 12, 15), d(2026, 1, 11)).label("en") == "15 Dec 2025 – 10 Jan 2026"
     )
     assert make("custom", d(2026, 10, 30), d(2026, 11, 16)).label("en") == "30 Oct – 15 Nov 2026"
+
+
+def utc(y: int, m: int, day: int, h: int, mi: int) -> datetime:
+    return datetime(y, m, day, h, mi, tzinfo=UTC)
+
+
+def test_event_belongs_to_local_period_in_ho_chi_minh() -> None:
+    ev = utc(2026, 11, 29, 18, 30)  # 2026-11-30 01:30 local (Monday), still 29/11 in UTC
+    now = d(2026, 12, 2, h=9)
+    assert parse_period_arg("yesterday", d(2026, 12, 1, h=9), HCM).contains(ev)
+    assert parse_period_arg("this-week", now, HCM).contains(ev)
+    assert not parse_period_arg("last-week", now, HCM).contains(ev)
+    nov = d(2026, 11, 30, h=9)
+    assert parse_period_arg("this-month", nov, HCM).contains(ev)
+    assert not parse_period_arg("last-month", nov, HCM).contains(ev)
+    # 2026-10-31 17:30Z is 01/11 00:30 local: November, not October
+    oct_end = utc(2026, 10, 31, 17, 30)
+    assert parse_period_arg("this-month", nov, HCM).contains(oct_end)
+    assert not parse_period_arg("last-month", nov, HCM).contains(oct_end)
+
+
+def test_event_on_year_boundary_berlin() -> None:
+    now = d(2026, 6, 15, BER, h=12)
+    before = datetime(2025, 12, 31, 23, 30, tzinfo=BER)  # 22:30Z
+    after = datetime(2026, 1, 1, 0, 30, tzinfo=BER)  # 23:30Z on 31 Dec
+    assert before.astimezone(UTC).year == 2025 == after.astimezone(UTC).year
+    ly = parse_period_arg("last-year", now, BER)
+    ty = parse_period_arg("this-year", now, BER)
+    assert ly.contains(before) and not ly.contains(after)
+    assert ty.contains(after) and not ty.contains(before)
+    dec = last_complete_period("month", d(2026, 1, 5, BER), BER)
+    jan = parse_period_arg("this-month", d(2026, 1, 5, BER), BER)
+    assert dec.contains(before) and not dec.contains(after)
+    assert jan.contains(after) and not jan.contains(before)
+
+
+def test_event_on_berlin_dst_day_belongs_to_correct_day() -> None:
+    sat = parse_period_arg("yesterday", d(2026, 3, 29, BER, h=9), BER)
+    sun = parse_period_arg("today", d(2026, 3, 29, BER, h=9), BER)
+    ev = datetime(2026, 3, 28, 22, 59, tzinfo=UTC)  # 23:59 CET Saturday
+    ev2 = datetime(2026, 3, 28, 23, 0, tzinfo=UTC)  # 00:00 Sunday local
+    assert sat.contains(ev) and not sun.contains(ev)
+    assert sun.contains(ev2) and not sat.contains(ev2)
+
+
+def test_invalid_kind_rejected() -> None:
+    with pytest.raises(ValueError):
+        periods_between("custom", d(2026, 1, 1), d(2026, 2, 1), HCM)

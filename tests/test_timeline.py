@@ -86,3 +86,37 @@ def test_round_half_hour() -> None:
     assert round_half_hour(45) == 1.0  # exactly 0.75h: half-up
     assert round_half_hour(75) == 1.5
     assert round_half_hour(135) == 2.5  # 2.25h -> 2.5 (banker's would give 2.0)
+
+
+def test_total_minutes_across_berlin_dst_jump() -> None:
+    ber = ZoneInfo("Europe/Berlin")
+    # 01:30 CET -> 03:30 CEST on 2026-03-29 is 1h elapsed, not 2h wall-clock
+    seg = Segment(
+        datetime(2026, 3, 29, 1, 30, tzinfo=ber), datetime(2026, 3, 29, 3, 30, tzinfo=ber)
+    )
+    assert total_minutes([seg]) == 60
+    # also across the autumn repeat: 01:30 CEST -> 03:30 CET (2026-10-25) is 3h
+    seg2 = Segment(
+        datetime(2026, 10, 25, 1, 30, tzinfo=ber), datetime(2026, 10, 25, 3, 30, tzinfo=ber)
+    )
+    assert total_minutes([seg2]) == 180
+
+
+def test_segments_and_merge_with_local_berlin_timestamps_over_dst() -> None:
+    ber = ZoneInfo("Europe/Berlin")
+    ts = [datetime(2026, 3, 29, 1, 50, tzinfo=ber), datetime(2026, 3, 29, 3, 5, tzinfo=ber)]
+    # true gap is 15 min (not 75): a single segment
+    segs = segments_from_timestamps(ts)
+    assert len(segs) == 1
+    assert total_minutes(merge_segments(segs)) == 15 + 2
+
+
+def test_clip_straddling_berlin_dst_night_into_day_periods() -> None:
+    ber = ZoneInfo("Europe/Berlin")
+    sat = Period(datetime(2026, 3, 28, tzinfo=ber), datetime(2026, 3, 29, tzinfo=ber), "day")
+    sun = Period(datetime(2026, 3, 29, tzinfo=ber), datetime(2026, 3, 30, tzinfo=ber), "day")
+    assert sun.end.astimezone(UTC) - sun.start.astimezone(UTC) == timedelta(hours=23)
+    seg = Segment(datetime(2026, 3, 28, 23, 0, tzinfo=ber), datetime(2026, 3, 29, 4, 0, tzinfo=ber))
+    # 23:00 CET -> 04:00 CEST = 4h elapsed: 60 min on Saturday, 3h on Sunday
+    assert total_minutes(clip([seg], sat)) == 60
+    assert total_minutes(clip([seg], sun)) == 180

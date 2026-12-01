@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -29,13 +29,13 @@ def segments_from_timestamps(
     """
     if not ts:
         return []
-    ordered = sorted(ts)
+    ordered = sorted(ts, key=_utc)
     gap = timedelta(minutes=idle_gap_min)
     tail = timedelta(minutes=tail_min)
     segs: list[Segment] = []
     first = prev = ordered[0]
     for t in ordered[1:]:
-        if t - prev > gap:
+        if _utc(t) - _utc(prev) > gap:
             segs.append(Segment(first, prev + tail))
             first = t
         prev = t
@@ -43,12 +43,18 @@ def segments_from_timestamps(
     return segs
 
 
+def _utc(dt: datetime) -> datetime:
+    # Aware datetimes sharing one tzinfo compare/subtract as naive wall time, which is wrong
+    # across DST jumps; always do arithmetic on UTC instants.
+    return dt.astimezone(UTC)
+
+
 def merge_segments(segs: Iterable[Segment]) -> list[Segment]:
-    """Merge overlapping or touching segments (sorted by start)."""
+    """Merge overlapping or touching segments (sorted by start, compared as UTC instants)."""
     out: list[Segment] = []
-    for s in sorted(segs, key=lambda x: (x.start, x.end)):
-        if out and s.start <= out[-1].end:
-            if s.end > out[-1].end:
+    for s in sorted(segs, key=lambda x: (_utc(x.start), _utc(x.end))):
+        if out and _utc(s.start) <= _utc(out[-1].end):
+            if _utc(s.end) > _utc(out[-1].end):
                 out[-1] = Segment(out[-1].start, s.end)
         else:
             out.append(s)
@@ -56,17 +62,17 @@ def merge_segments(segs: Iterable[Segment]) -> list[Segment]:
 
 
 def total_minutes(segs: Iterable[Segment]) -> float:
-    """Sum of segment lengths in minutes (does not merge; call ``merge_segments`` first)."""
-    return sum((s.end - s.start).total_seconds() for s in segs) / 60.0
+    """Sum of true elapsed minutes (does not merge; call ``merge_segments`` first)."""
+    return sum((_utc(s.end) - _utc(s.start)).total_seconds() for s in segs) / 60.0
 
 
 def clip(segs: Iterable[Segment], period: Period) -> list[Segment]:
     """Intersect segments with ``[period.start, period.end)``, dropping empty results."""
     out: list[Segment] = []
     for s in segs:
-        start = max(s.start, period.start)
-        end = min(s.end, period.end)
-        if start < end:
+        start = s.start if _utc(s.start) >= _utc(period.start) else period.start
+        end = s.end if _utc(s.end) <= _utc(period.end) else period.end
+        if _utc(start) < _utc(end):
             out.append(Segment(start, end))
     return out
 

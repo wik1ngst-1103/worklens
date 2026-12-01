@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -53,6 +53,11 @@ class Period:
     start: datetime
     end: datetime
     kind: Kind
+
+    def contains(self, ts: datetime) -> bool:
+        """True if the instant ``ts`` (any tz) falls in ``[start, end)``."""
+        t = ts.astimezone(UTC)
+        return self.start.astimezone(UTC) <= t < self.end.astimezone(UTC)
 
     def label(self, lang: Lang = "vi") -> str:
         first = self.start.date()
@@ -132,6 +137,13 @@ def _bounds(kind: Kind, today: date, offset: int) -> tuple[date, date]:
     raise ValueError(f"unknown period kind {kind!r}; expected day, week, month or year")
 
 
+def _check_kind(kind: str) -> Kind:
+    for k in ("day", "week", "month", "year"):
+        if kind == k:
+            return k
+    raise ValueError(f"unknown period kind {kind!r}; expected day, week, month or year")
+
+
 def _period(kind: Kind, today: date, offset: int, tz: ZoneInfo) -> Period:
     s, e = _bounds(kind, today, offset)
     return Period(_midnight(s, tz), _midnight(e, tz), kind)
@@ -139,17 +151,18 @@ def _period(kind: Kind, today: date, offset: int, tz: ZoneInfo) -> Period:
 
 def last_complete_period(kind: str, now: datetime, tz: ZoneInfo) -> Period:
     """The most recent complete period of ``kind`` before ``now`` (local wall time)."""
-    return _period(kind, now.astimezone(tz).date(), -1, tz)  # type: ignore[arg-type]
+    return _period(_check_kind(kind), now.astimezone(tz).date(), -1, tz)
 
 
 def periods_between(kind: str, since: datetime, now: datetime, tz: ZoneInfo) -> list[Period]:
     """All complete periods whose end is in ``(since, now]``, oldest first."""
     since_l, now_l = since.astimezone(tz), now.astimezone(tz)
-    p = _period(kind, now_l.date(), 0, tz)  # type: ignore[arg-type]
+    k = _check_kind(kind)
+    p = _period(k, now_l.date(), 0, tz)
     offset = 0 if p.end <= now_l else -1
     out: list[Period] = []
     while True:
-        p = _period(kind, now_l.date(), offset, tz)  # type: ignore[arg-type]
+        p = _period(k, now_l.date(), offset, tz)
         if p.end <= since_l:
             break
         out.append(p)
