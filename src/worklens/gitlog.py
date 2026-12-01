@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 import subprocess
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -41,11 +40,11 @@ def commits_in(repo_root: str, period: Period, author_emails: list[str]) -> list
         return []
     cmd = [
         "git", "-C", repo_root, "-c", "log.showSignature=false", "log",
-        "--no-color", "--no-merges",
+        "--no-color", "--no-merges", "--fixed-strings",
         f"--since={_iso_utc(period.start - _SLOP)}", f"--until={_iso_utc(period.end + _SLOP)}",
         f"--pretty=%H{_SEP}%aI{_SEP}%s",
     ]  # fmt: skip
-    cmd += [f"--author={re.escape(e)}" for e in author_emails]
+    cmd += [f"--author=<{e}>" for e in author_emails]
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=_LOG_TIMEOUT, check=False)
     except (OSError, subprocess.SubprocessError):

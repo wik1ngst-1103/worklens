@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 from datetime import UTC, datetime
@@ -18,8 +19,6 @@ OTHER = "other@example.com"
 
 
 def _git(repo: Path, *args: str, env: dict[str, str] | None = None) -> None:
-    import os
-
     full_env = {**os.environ, **(env or {})}
     subprocess.run(
         ["git", "-C", str(repo), "-c", "user.name=T", "-c", "user.email=t@x.io",
@@ -108,3 +107,13 @@ def test_git_missing_returns_empty(repo: Path, monkeypatch: pytest.MonkeyPatch) 
 
 def test_default_author_emails_returns_list() -> None:
     assert isinstance(default_author_emails(), list)
+
+
+def test_author_email_matched_literally(repo: Path) -> None:
+    plus = "123+me@users.noreply.github.com"
+    _commit(repo, "plus", "2026-11-02T10:00:00+00:00", plus)
+    _commit(repo, "skew", "2026-11-02T11:00:00+00:00", "xme@example.com")
+    _commit(repo, "mine", "2026-11-02T12:00:00+00:00", ME)
+    p = Period(_utc(2026, 11, 2), _utc(2026, 11, 3), "day")
+    assert [c.subject for c in commits_in(str(repo), p, [plus])] == ["plus"]
+    assert [c.subject for c in commits_in(str(repo), p, [ME])] == ["mine"]
