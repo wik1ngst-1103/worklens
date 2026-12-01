@@ -5,12 +5,13 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import replace
+from datetime import datetime, timedelta
 
 from worklens.digest.brief import SessionBrief
 from worklens.ingest.models import Event
 from worklens.projects import ProjectRef
 from worklens.redact import redact_text
-from worklens.timeline import segments_from_timestamps, total_minutes
+from worklens.timeline import Segment, merge_segments, segments_from_timestamps, total_minutes
 
 MAX_PROMPT_CHARS = 500
 MAX_PROMPTS = 30
@@ -35,7 +36,7 @@ _META_PREFIXES = (
 # short ones ("vs", "why") only as whole words.
 _CONCEPT = re.compile(
     r"(?<!\w)(?:là gì|khác nhau|khác gì|so sánh|tại sao|vì sao|nên dùng|cách hoạt động"
-    r"|what is|what are|differen|compar|versus|how does|how do|should i use|best practice"
+    r"|what is|what are|differen|compar|versus|how does|should i use|best practice"
     r"|(?:vs|why)(?!\w))",
     re.IGNORECASE,
 )
@@ -90,10 +91,14 @@ def build_brief(
     redact_emails: bool = False,
     idle_gap_min: int = 15,
     tail_min: int = 2,
+    prev_event_ts: datetime | None = None,
 ) -> SessionBrief:
     """Summarize one session's events into a redacted :class:`SessionBrief`.
 
     Every string is passed through :func:`redact_text` before it enters the brief.
+    ``prev_event_ts`` is the session's last already-stored event (from an earlier ingest
+    chunk); when it is within ``idle_gap_min`` of the first event, the gap counts as
+    active time (minus the previous chunk's tail, which that chunk already counted).
     """
     if not events:
         raise ValueError("build_brief needs at least one event")
@@ -138,6 +143,11 @@ def build_brief(
                 research.append(red(call.summary))
 
     segs = segments_from_timestamps([e.ts for e in ordered], idle_gap_min, tail_min)
+    bridge = bridge_segment(prev_event_ts, ordered[0].ts, idle_gap_min)
+    if bridge is not None:
+        start = min(bridge.start + timedelta(minutes=tail_min), bridge.end)
+        if start < bridge.end:
+            segs.append(Segment(start, bridge.end))
     brief = SessionBrief(
         session_id=ordered[0].session_id,
         project_id=project.id,
@@ -150,9 +160,20 @@ def build_brief(
         commands=_keep_ends(_dedupe(commands), MAX_COMMANDS),
         research=_keep_ends(_dedupe(research), MAX_RESEARCH),
         errors=_dedupe(errors)[:MAX_ERRORS],
-        active_minutes=total_minutes(segs),
+        active_minutes=total_minutes(merge_segments(segs)),
     )
     return fit_budget(brief, token_budget)
+
+
+def bridge_segment(
+    prev_ts: datetime | None, first_ts: datetime, idle_gap_min: int
+) -> Segment | None:
+    """``[prev_ts, first_ts)`` when an ingest boundary split a gap shorter than the idle gap."""
+    if prev_ts is None or not prev_ts < first_ts:
+        return None
+    if first_ts - prev_ts > timedelta(minutes=idle_gap_min):
+        return None
+    return Segment(prev_ts, first_ts)
 
 
 def merge_briefs(

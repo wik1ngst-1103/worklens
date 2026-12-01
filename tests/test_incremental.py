@@ -318,3 +318,39 @@ def test_secrets_in_tool_input_and_url_redacted_in_stored_brief(
     )
     assert brief.files_changed == ["~/private/diary.txt"]
     assert brief.research[-1] == "https://api.example.com/v1?token=[REDACTED]"
+
+
+def _active_after(claude: Path, conn: sqlite3.Connection, split: bool) -> float:
+    path = claude / "projects" / "-home-dev-gap" / "s5.jsonl"
+    path.parent.mkdir()
+    kw = {"sid": "s5", "cwd": "/home/dev/gap"}
+    append(path, rec("g1", "2026-11-10T08:00:00.000Z", **kw))
+    if split:
+        run(conn, cfg_for(claude))
+    append(path, rec("g2", "2026-11-10T08:10:00.000Z", **kw))
+    run(conn, cfg_for(claude))
+    s5 = repo.get_session(conn, "s5")
+    assert s5 is not None
+    brief_total = sum(b.active_minutes for b in repo.briefs_in(conn, *ALL, ["/home/dev/gap"]))
+    assert brief_total == pytest.approx(s5.active_minutes)  # chunk briefs don't double count
+    return s5.active_minutes
+
+
+@pytest.mark.parametrize("split", [False, True])
+def test_active_time_independent_of_ingest_boundary(
+    claude: Path, conn: sqlite3.Connection, split: bool
+) -> None:
+    # 08:00 and 08:10 with idle 15, tail 2 -> one segment 08:00-08:12 either way
+    assert _active_after(claude, conn, split) == pytest.approx(12.0)
+
+
+def test_gap_longer_than_idle_not_bridged(claude: Path, conn: sqlite3.Connection) -> None:
+    path = claude / "projects" / "-home-dev-gap" / "s6.jsonl"
+    path.parent.mkdir()
+    kw = {"sid": "s6", "cwd": "/home/dev/gap"}
+    append(path, rec("h1", "2026-11-10T08:00:00.000Z", **kw))
+    run(conn, cfg_for(claude))
+    append(path, rec("h2", "2026-11-10T09:00:00.000Z", **kw))
+    run(conn, cfg_for(claude))
+    s6 = repo.get_session(conn, "s6")
+    assert s6 is not None and s6.active_minutes == pytest.approx(4.0)

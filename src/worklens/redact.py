@@ -46,12 +46,15 @@ _E = r"(?![A-Za-z0-9_-])"  # right boundary
 _TOKEN_PATTERNS: tuple[re.Pattern[str], ...] = tuple(
     re.compile(p)
     for p in (
-        _B + r"sk-ant-[A-Za-z0-9_-]{20,}+",
-        _B + r"sk-[A-Za-z0-9_-]{20,}+",
-        _B + r"gh[pousr]_[A-Za-z0-9]{30,}+",
-        _B + r"github_pat_[A-Za-z0-9_]{22,}+",
-        r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])",
-        _B + r"xox[abposr]-[A-Za-z0-9-]{10,}+",
+        # Known prefixes match with ANY tail: tool summaries are truncated before
+        # redaction, so a secret may arrive cut short (e.g. "sk-ant-api03-Ab3x").
+        _B + r"sk-ant-[A-Za-z0-9_-]++",
+        _B + r"sk-[A-Za-z0-9_-]{8,}+",
+        _B + r"gh[pousr]_[A-Za-z0-9]++",
+        _B + r"github_pat_[A-Za-z0-9_]++",
+        r"(?<![A-Za-z0-9])AKIA[0-9A-Z]{4,}+(?![a-z])",
+        r"(?<![A-Za-z0-9])ASIA[0-9A-Z]{16}(?![A-Za-z0-9])",
+        _B + r"xox[abposr]-[A-Za-z0-9-]++",
         _B + r"eyJ[A-Za-z0-9_-]{8,}+\.[A-Za-z0-9_-]{8,}+\.[A-Za-z0-9_-]{8,}+",
         r"(?<![0-9])[0-9]{8,10}:[A-Za-z0-9_-]{35}" + _E,
         _B + r"glpat-[A-Za-z0-9_-]{20,}+",
@@ -78,6 +81,11 @@ _AUTH_HEADER = re.compile(
     r"(?P<val>\[REDACTED\]|[^\s\"'\\,;]++)",
     re.IGNORECASE,
 )
+
+# A bare "Bearer <credential>" (no Authorization: prefix). The value must not be a plain
+# word, so prose such as "Bearer tokens are ..." is left alone.
+_BEARER = re.compile(r"(?P<head>(?<![\w-])Bearer\s++)(?P<val>[^\s\"'\\,;]++)")
+_PLAIN_WORD = re.compile(r"[A-Za-z]++")
 
 _SECRET_KEY_WORDS = re.compile(
     r"pass(?:word|wd|phrase)?|pwd|secret|token|api[_-]?key|apikey|access[_-]?key"
@@ -203,6 +211,13 @@ def _sub_mysql(m: re.Match[str]) -> str:
 def _sub_auth(m: re.Match[str]) -> str:
     scheme = m.group("scheme")
     return m.group("head") + (scheme + " " if scheme else "") + REDACTED
+
+
+def _sub_bearer(m: re.Match[str]) -> str:
+    val = m.group("val")
+    if val == REDACTED or _PLAIN_WORD.fullmatch(val):
+        return m.group(0)
+    return m.group("head") + REDACTED
 
 
 def _sub_flag(m: re.Match[str]) -> str:
@@ -348,6 +363,7 @@ def redact_text(
         text = rx.sub(REDACTED, text)
     text = _URL_CREDS.sub(_sub_url_creds, text)
     text = _AUTH_HEADER.sub(_sub_auth, text)
+    text = _BEARER.sub(_sub_bearer, text)
     text = _USER_PASS_FLAG.sub(_sub_head_pw, text)
     text = _SSHPASS.sub(_sub_head_pw, text)
     text = _MYSQL_CMD.sub(_sub_mysql, text)

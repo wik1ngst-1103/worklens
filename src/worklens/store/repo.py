@@ -195,7 +195,7 @@ def sessions_in(
 ) -> list[SessionRow]:
     extra, args = _in_clause("project_id", project_ids)
     rows = conn.execute(
-        'SELECT * FROM sessions WHERE start < ? AND "end" > ?' + extra + " ORDER BY start, id",
+        'SELECT * FROM sessions WHERE start < ? AND "end" >= ?' + extra + " ORDER BY start, id",
         [_ts(end), _ts(start), *args],
     )
     return [_session(r) for r in rows]
@@ -227,10 +227,16 @@ def get_brief(
     return None if r is None else SessionBrief.from_json(r["json"])
 
 
-def latest_chunk_end(conn: sqlite3.Connection, session_id: str) -> datetime | None:
-    r = conn.execute(
-        "SELECT MAX(chunk_end) FROM session_briefs WHERE session_id = ?", (session_id,)
-    ).fetchone()
+def latest_chunk_end(
+    conn: sqlite3.Connection, session_id: str, at_or_before: datetime | None = None
+) -> datetime | None:
+    """Latest stored ``chunk_end`` of a session (optionally only those <= ``at_or_before``)."""
+    sql = "SELECT MAX(chunk_end) FROM session_briefs WHERE session_id = ?"
+    args = [session_id]
+    if at_or_before is not None:
+        sql += " AND chunk_end <= ?"
+        args.append(_ts(at_or_before))
+    r = conn.execute(sql, args).fetchone()
     return None if r[0] is None else _load(r[0])
 
 
@@ -239,7 +245,7 @@ def briefs_in(
 ) -> list[SessionBrief]:
     extra, args = _in_clause("project_id", project_ids)
     rows = conn.execute(
-        "SELECT json FROM session_briefs WHERE chunk_start < ? AND chunk_end > ?"
+        "SELECT json FROM session_briefs WHERE chunk_start < ? AND chunk_end >= ?"
         + extra
         + " ORDER BY chunk_start, session_id",
         [_ts(end), _ts(start), *args],

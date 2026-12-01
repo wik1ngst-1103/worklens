@@ -365,3 +365,13 @@ def test_get_session_and_segments_for_session(conn: sqlite3.Connection) -> None:
         Segment(D(1, 8), D(1, 9)),
         Segment(D(2, 8), D(2, 9)),
     ]
+
+
+def test_zero_length_chunk_at_period_start_included(conn: sqlite3.Connection) -> None:
+    b = SessionBrief("s1", "p1", D(2), D(2), None, None, ["x"], [], [], [], [], 2.0)
+    repo.add_brief(conn, b, D(2), D(2))
+    repo.upsert_session(conn, repo.SessionRow("s1", "p1", D(2), D(2), 2.0, None, None))
+    assert repo.briefs_in(conn, D(2), D(3), None) == [b]
+    assert [s.id for s in repo.sessions_in(conn, D(2), D(3), None)] == ["s1"]
+    assert repo.briefs_in(conn, D(1), D(2), None) == []  # end is exclusive
+    assert repo.sessions_in(conn, D(1), D(2), None) == []

@@ -16,7 +16,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from worklens.config import Config, claude_projects_dir
-from worklens.digest.extract import build_brief, merge_briefs
+from worklens.digest.extract import bridge_segment, build_brief, merge_briefs
 from worklens.ingest.locate import iter_transcript_files
 from worklens.ingest.models import Event, ParseResult
 from worklens.ingest.parser import parse_file
@@ -128,6 +128,10 @@ def _store_session(
     existing = repo.get_session(conn, sid)
     if title is None and existing is not None:
         title = existing.ai_title
+    # Last event stored by an earlier chunk: a short gap across the ingest boundary is
+    # still active time (merge_segments absorbs the overlap with that chunk's tail).
+    prev = repo.latest_chunk_end(conn, sid, at_or_before=events[0].ts)
+    bridge = bridge_segment(prev, events[0].ts, idle)
     brief = build_brief(
         events,
         project=project,
@@ -136,15 +140,19 @@ def _store_session(
         redact_emails=cfg.redact.redact_emails,
         idle_gap_min=idle,
         tail_min=tail,
+        prev_event_ts=prev,
     )
     repo.upsert_project(conn, project)
-    repo.add_segments(
-        conn, sid, project.id, segments_from_timestamps([e.ts for e in events], idle, tail)
-    )
+    segs = segments_from_timestamps([e.ts for e in events], idle, tail)
+    if bridge is not None:
+        segs.append(bridge)
+    repo.add_segments(conn, sid, project.id, segs)
     old = repo.get_brief(conn, sid, brief.start)
     if old is not None and old != brief:
         # Same (session, chunk_start) from another file (e.g. a subagent transcript): merge.
         lo = min(old.start, brief.start)
+        if bridge is not None:
+            lo = min(lo, bridge.start + timedelta(minutes=tail))
         hi = max(old.end, brief.end) + timedelta(minutes=tail)
         active = total_minutes(merge_segments(_clip(repo.segments_for_session(conn, sid), lo, hi)))
         brief = merge_briefs(old, brief, active_minutes=active)

@@ -353,3 +353,38 @@ def test_large_input_fast() -> None:
         start = time.perf_counter()
         redact_text(pathological)
         assert time.perf_counter() - start < 1.0, pathological[:10]
+
+
+# Tool summaries are cut to 300 chars before redaction, so a secret can arrive truncated.
+_TRUNCATED = [
+    ("sk-" + "ant-api03-Ab3x", "Ab3x"),
+    ("Bearer " + "sk-" + "ant-api03-Ab3x", "Ab3x"),
+    ("curl -H 'Authorization: Bearer " + "sk-" + "ant-a", "ant-a"),
+    ("key " + "sk-" + "proj-Ab3xQ9zL", "Ab3xQ9zL"),
+    ("gh" + "p_Ab3xQ9", "Ab3xQ9"),
+    ("git push https://" + "github_" + "pat_11ABCD", "11ABCD"),
+    ("xox" + "b-1234-56", "1234-56"),
+    ("AWS " + "AKIA" + "IOSF", "IOSF"),
+    ("Bearer " + "abc123def456", "abc123def456"),
+]
+
+
+@pytest.mark.parametrize(("text", "tail"), _TRUNCATED)
+def test_truncated_token_prefixes_redacted(text: str, tail: str) -> None:
+    out = redact_text(text)
+    assert tail not in out and REDACTED in out, out
+    assert redact_text(out) == out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Bearer tokens are sent in the Authorization header",
+        "use the Bearer scheme",
+        "risk-assessment and task-runner-config",
+        "ASIAN market report",
+        "ghost_town and github_actions",
+    ],
+)
+def test_truncation_patterns_no_false_positives(text: str) -> None:
+    assert redact_text(text) == text

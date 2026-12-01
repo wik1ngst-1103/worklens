@@ -108,6 +108,8 @@ def test_brief_research_from_websearch() -> None:
         ev(4, text="fix the bug please"),  # no question
         ev(5, text="can you run the tests?"),  # question without concept keyword
         ev(6, text="open the vscode settings?"),  # "vs" only as a whole word
+        ev(7, text="how do I run the tests?"),  # ordinary task question
+        ev(8, text="How does the event loop work?"),
     ]
     b = build_brief(events, project=PROJ, ai_title=None)
     assert b.research == [
@@ -115,6 +117,7 @@ def test_brief_research_from_websearch() -> None:
         "https://example.com/docs",
         "Redis và Memcached khác nhau thế nào?",
         "What is CRDT?",
+        "How does the event loop work?",
     ]
 
 
