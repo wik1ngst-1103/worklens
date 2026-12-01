@@ -15,6 +15,8 @@ from worklens.llm.base import LLMError, safe_error_text
 
 # argv on Windows is limited (~32k chars); longer system prompts travel on stdin instead.
 _MAX_ARGV_SYSTEM = 8000
+# cmd.exe metacharacters; nothing containing these is put on a .cmd/.bat command line.
+_CMD_META = frozenset('&|<>^%!"()')
 
 _NOT_FOUND = (
     "Claude Code CLI ('claude') was not found. Set llm.claude_cli.path to the full path of "
@@ -52,6 +54,31 @@ def _common_locations() -> list[Path]:
     return locs
 
 
+def _stdout_summary(stdout: str) -> str:
+    """Describe stdout of a failed run without echoing model output (may derive from prompt)."""
+    try:
+        data = json.loads(stdout)
+    except (json.JSONDecodeError, TypeError):
+        data = None
+    if not isinstance(data, dict):
+        return f"stdout: {len(stdout.encode('utf-8'))} bytes"
+    parts = [f"subtype={data.get('subtype')!r}", f"is_error={data.get('is_error')!r}"]
+    result = data.get("result")
+    if data.get("is_error") and isinstance(result, str) and 0 < len(result) <= 200:
+        parts.append(f"result={safe_error_text(result, limit=200)}")
+    return ", ".join(parts)
+
+
+def _cmd_shim_line(argv: list[str]) -> str:
+    """Command line running a .cmd/.bat via cmd.exe.
+
+    ``/s /c "<line>"`` makes cmd.exe strip only the outer quote pair, so paths with
+    spaces and empty arguments (``--tools ""``) survive. ``/d`` skips AutoRun.
+    """
+    comspec = os.environ.get("COMSPEC", "cmd.exe")
+    return f'"{comspec}" /d /s /c "{subprocess.list2cmdline(argv)}"'
+
+
 class ClaudeCliProvider:
     """Run ``claude -p`` as a pure text-completion engine.
 
@@ -69,10 +96,11 @@ class ClaudeCliProvider:
     * ``--bare`` is deliberately NOT used: it disables OAuth/subscription auth.
 
     The system prompt goes via ``--system-prompt`` when short; when longer than
-    8000 chars, or when the executable is a Windows ``.cmd``/``.bat`` shim (cmd.exe
-    re-parses argv), it is prepended to stdin instead. The user prompt always goes
-    via stdin. Each call runs in a fresh empty temporary directory. Prompts are
-    never logged.
+    8000 chars, when the executable is a Windows ``.cmd``/``.bat`` shim (run as
+    ``cmd.exe /d /s /c "<line>"``; cmd.exe re-parses argv), or when a wrapper
+    ``llm.claude_cli.command`` is configured, it is prepended to stdin instead.
+    The user prompt always goes via stdin. Each call runs in a fresh empty
+    temporary directory. Prompts are never logged.
     """
 
     name = "claude_cli"
@@ -81,35 +109,30 @@ class ClaudeCliProvider:
         self._cfg = cfg.llm.claude_cli
 
     def _resolve(self) -> tuple[list[str], bool]:
-        """Return (argv prefix, runs-through-cmd.exe)."""
+        """Return (argv prefix, user-supplied ``command``)."""
         if self._cfg.command:
-            return list(self._cfg.command), False
+            return list(self._cfg.command), True
         if self._cfg.path:
-            if not Path(self._cfg.path).is_file():
+            path = Path(self._cfg.path).expanduser()
+            if not path.is_file():
                 raise LLMError(
                     f"llm.claude_cli.path points to a missing file: {self._cfg.path}. "
                     "Fix llm.claude_cli.path or unset it."
                 )
-            return self._wrap(self._cfg.path)
+            return [str(path)], False
         found = shutil.which("claude")
         if found:
-            return self._wrap(found)
+            return [found], False
         for loc in _common_locations():
             if loc.is_file():
-                return self._wrap(str(loc))
+                return [str(loc)], False
         raise LLMError(_NOT_FOUND)
-
-    @staticmethod
-    def _wrap(exe: str) -> tuple[list[str], bool]:
-        if _is_windows() and Path(exe).suffix.lower() in (".cmd", ".bat"):
-            return [os.environ.get("COMSPEC", "cmd.exe"), "/c", exe], True
-        return [exe], False
 
     def complete(self, system: str, user: str, *, json_schema: dict[str, Any] | None = None) -> str:
         # json_schema is not forwarded: output is validated by the pipeline instead.
-        cmd, via_shell = self._resolve()
-        args = [
-            *cmd,
+        prefix, user_command = self._resolve()
+        shim = _is_windows() and Path(prefix[0]).suffix.lower() in (".cmd", ".bat")
+        flags = [
             "-p",
             "--output-format",
             "json",
@@ -119,15 +142,21 @@ class ClaudeCliProvider:
             "--strict-mcp-config",
             "--safe-mode",
         ]
-        if system and len(system) <= _MAX_ARGV_SYSTEM and not via_shell:
-            args += ["--system-prompt", system]
+        # The system prompt only travels in argv when nothing re-parses the command line:
+        # not through cmd.exe (.cmd/.bat shims) and not through a user-supplied wrapper
+        # command (e.g. ["wsl", "claude"], whose quoting we cannot know).
+        if system and len(system) <= _MAX_ARGV_SYSTEM and not shim and not user_command:
+            flags += ["--system-prompt", system]
             stdin = user
         elif system:
             stdin = f"{system}\n\n---\n\n{user}"
         else:
             stdin = user
         if self._cfg.model:
-            args += ["--model", self._cfg.model]
+            if shim and any(c in self._cfg.model for c in _CMD_META):
+                raise LLMError("llm.claude_cli.model contains characters unsafe for cmd.exe")
+            flags += ["--model", self._cfg.model]
+        args: str | list[str] = _cmd_shim_line(prefix + flags) if shim else [*prefix, *flags]
 
         env = dict(os.environ)
         env["NO_COLOR"] = "1"
@@ -153,7 +182,7 @@ class ClaudeCliProvider:
             raise LLMError(f"could not run claude CLI: {safe_error_text(str(e))}") from e
 
         if proc.returncode != 0:
-            detail = safe_error_text(proc.stderr or "") or safe_error_text(proc.stdout or "")
+            detail = safe_error_text(proc.stderr or "") or _stdout_summary(proc.stdout or "")
             raise LLMError(f"claude CLI failed (exit code {proc.returncode}): {detail}")
         try:
             data = json.loads(proc.stdout)

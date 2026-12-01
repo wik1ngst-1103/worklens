@@ -3,6 +3,7 @@ import shutil
 import subprocess
 import sys
 import types
+import unicodedata
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -35,11 +36,11 @@ class FakeRun:
         self.returncode = returncode
         self.calls: list[dict[str, Any]] = []
 
-    def __call__(self, args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
+    def __call__(self, args: str | list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
         cwd = kwargs.get("cwd")
         self.calls.append(
             {
-                "args": list(args),
+                "args": args if isinstance(args, str) else list(args),
                 "cwd_empty": cwd is not None and not any(Path(cwd).iterdir()),
                 **kwargs,
             }
@@ -133,6 +134,29 @@ def test_claude_cli_error_raises(tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(subprocess, "run", FakeRun(stdout="", stderr="boom", returncode=2))
     with pytest.raises(LLMError, match=r"exit code 2.*boom"):
         ClaudeCliProvider(cfg).complete("s", "u")
+
+    # empty stderr: stdout (model output) is never echoed, only summarised
+    monkeypatch.setattr(subprocess, "run", FakeRun(stdout="model said SECRETISH", returncode=1))
+    with pytest.raises(LLMError) as ei:
+        ClaudeCliProvider(cfg).complete("s", "u")
+    assert "SECRETISH" not in str(ei.value) and "stdout: 20 bytes" in str(ei.value)
+
+    out = json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": "X1"})
+    monkeypatch.setattr(subprocess, "run", FakeRun(stdout=out, returncode=1))
+    with pytest.raises(LLMError) as ei:
+        ClaudeCliProvider(cfg).complete("s", "u")
+    assert "X1" not in str(ei.value) and "subtype='success'" in str(ei.value)
+
+    err = json.dumps({"type": "result", "is_error": True, "result": "Invalid API key"})
+    monkeypatch.setattr(subprocess, "run", FakeRun(stdout=err, returncode=1))
+    with pytest.raises(LLMError, match="Invalid API key"):
+        ClaudeCliProvider(cfg).complete("s", "u")
+
+    long_err = json.dumps({"type": "result", "is_error": True, "result": "Y" * 300})
+    monkeypatch.setattr(subprocess, "run", FakeRun(stdout=long_err, returncode=1))
+    with pytest.raises(LLMError) as ei:
+        ClaudeCliProvider(cfg).complete("s", "u")
+    assert "YYY" not in str(ei.value)
 
     monkeypatch.setattr(subprocess, "run", FakeRun(stdout="not json"))
     with pytest.raises(LLMError, match="JSON"):
@@ -236,10 +260,88 @@ def test_cmd_shim_on_windows_path_uses_comspec(
     ClaudeCliProvider(cfg).complete("SYS & echo pwned", "USER")
 
     call = fake.calls[0]
-    assert call["args"][:4] == [r"C:\Windows\system32\cmd.exe", "/c", str(shim), "-p"]
+    line = call["args"]
+    assert isinstance(line, str)
+    assert line.startswith(f'"C:\\Windows\\system32\\cmd.exe" /d /s /c "{shim} -p ')
+    assert line.endswith('"')
+    assert '--tools ""' in line
     # cmd.exe re-parses argv, so the system prompt must not travel on the command line
-    assert "--system-prompt" not in call["args"]
+    assert "--system-prompt" not in line
+    assert "pwned" not in line
     assert call["input"].startswith("SYS & echo pwned")
+
+
+def test_cmd_shim_path_with_space_is_quoted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeRun(stdout=_ok())
+    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr(claude_cli_mod, "_is_windows", lambda: True)
+    monkeypatch.setenv("COMSPEC", r"C:\Windows\system32\cmd.exe")
+    shim = r"C:\Users\John Doe\AppData\Roaming\npm\claude.cmd"
+    monkeypatch.setattr(shutil, "which", lambda name: shim)
+
+    ClaudeCliProvider(Config()).complete("s", "u")
+
+    # /s: cmd.exe strips only the outermost quote pair, leaving the inner line intact.
+    assert fake.calls[0]["args"] == (
+        r'"C:\Windows\system32\cmd.exe" /d /s /c '
+        r'""C:\Users\John Doe\AppData\Roaming\npm\claude.cmd" -p --output-format json '
+        r'--tools "" --no-session-persistence --strict-mcp-config --safe-mode"'
+    )
+
+
+def test_user_command_cmd_shim_is_wrapped(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRun(stdout=_ok())
+    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setattr(claude_cli_mod, "_is_windows", lambda: True)
+    monkeypatch.setenv("COMSPEC", "cmd.exe")
+    cfg = Config()
+    cfg.llm.claude_cli.command = [r"D:\tools\claude.CMD", "--verbose"]
+
+    ClaudeCliProvider(cfg).complete("SYS | evil", "USER")
+
+    line = fake.calls[0]["args"]
+    assert line.startswith(r'"cmd.exe" /d /s /c "D:\tools\claude.CMD --verbose -p ')
+    assert "evil" not in line and "--system-prompt" not in line
+    assert fake.calls[0]["input"].startswith("SYS | evil")
+
+
+def test_cmd_shim_rejects_unsafe_model(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(subprocess, "run", FakeRun(stdout=_ok()))
+    monkeypatch.setattr(claude_cli_mod, "_is_windows", lambda: True)
+    shim = tmp_path / "claude.cmd"
+    shim.write_text("")
+    cfg = Config()
+    cfg.llm.claude_cli.path = str(shim)
+    cfg.llm.claude_cli.model = "sonnet&calc"
+    with pytest.raises(LLMError, match="llm.claude_cli.model"):
+        ClaudeCliProvider(cfg).complete("s", "u")
+
+
+def test_user_command_sends_system_prompt_on_stdin(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    fake = FakeRun(stdout=_ok())
+    monkeypatch.setattr(subprocess, "run", fake)
+    cfg = Config()
+    cfg.llm.claude_cli.command = ["wsl", "claude"]
+    ClaudeCliProvider(cfg).complete("SYS", "USER")
+    call = fake.calls[0]
+    assert "--system-prompt" not in call["args"]
+    assert call["input"].startswith("SYS") and call["input"].endswith("USER")
+
+
+def test_configured_path_expands_user(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    fake = FakeRun(stdout=_ok())
+    monkeypatch.setattr(subprocess, "run", fake)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / "claude").write_text("")
+    cfg = Config()
+    cfg.llm.claude_cli.path = "~/claude"
+    ClaudeCliProvider(cfg).complete("s", "u")
+    assert fake.calls[0]["args"][0] == str(tmp_path / "claude")
 
 
 def test_exe_on_windows_runs_directly(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -327,6 +429,7 @@ def test_confirmation_matches() -> None:
     assert confirmation_matches("  Dong Y \n", "vi")
     assert confirmation_matches("đồng ý", "vi")
     assert confirmation_matches("ĐỒNG Ý", "vi")
+    assert confirmation_matches(unicodedata.normalize("NFD", "đồng ý"), "vi")
     assert confirmation_matches("i agree", "en")
     assert not confirmation_matches("dong", "vi")
     assert not confirmation_matches("yes", "en")
@@ -383,6 +486,7 @@ def test_anthropic_provider_happy_path(monkeypatch: pytest.MonkeyPatch) -> None:
     assert p.name == "anthropic"
     assert p.complete("SYS", "USER", json_schema={"type": "object"}) == '{"a":1}'
     assert captured["init"]["api_key"] == "sk-test"
+    assert captured["init"]["base_url"] == "https://api.anthropic.com"
     c = captured["create"]
     assert c["model"] == "claude-sonnet-5-5"
     assert c["max_tokens"] == 8000

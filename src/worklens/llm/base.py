@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import unicodedata
 from types import ModuleType
 from typing import Any, Literal, Protocol
 
@@ -43,7 +44,8 @@ def confirmation_matches(text: str, lang: Literal["vi", "en"] | str) -> bool:
 
     Vietnamese also accepts the accented spelling "đồng ý".
     """
-    given = " ".join(text.split()).casefold()
+    # NFC: Vietnamese IMEs may emit decomposed diacritics ("đồng ý" as base + combining).
+    given = unicodedata.normalize("NFC", " ".join(text.split())).casefold()
     phrase = CONFIRM_PHRASE.get(lang)
     if phrase is None or not given:
         return False

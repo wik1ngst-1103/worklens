@@ -9,6 +9,9 @@ from worklens.llm.base import LLMError, import_sdk, safe_error_text
 from worklens.secrets import get_secret
 
 _MAX_TOKENS = 8000
+# Pinned so consent ("anthropic", base_url=None) always means the official API: the SDK
+# would otherwise honour ANTHROPIC_BASE_URL from the environment implicitly.
+ANTHROPIC_BASE_URL = "https://api.anthropic.com"
 
 
 class AnthropicProvider:
@@ -28,7 +31,7 @@ class AnthropicProvider:
                 "store it in the OS keyring, or set llm.anthropic.api_key."
             )
         try:
-            client = sdk.Anthropic(api_key=key)
+            client = sdk.Anthropic(api_key=key, base_url=ANTHROPIC_BASE_URL)
             resp = client.messages.create(
                 model=self._cfg.llm.anthropic.model,
                 max_tokens=_MAX_TOKENS,
