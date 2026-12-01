@@ -1,0 +1,8 @@
+{"type":"user","uuid":"n1","sessionId":"22222222-2222-4222-8222-222222222222","timestamp":"2026-11-11T09:00:00.000Z","cwd":"/home/dev/notes","gitBranch":"main","message":{"role":"user","content":"plain string prompt"}}
+{this is not valid json
+{"type":"brand-new-record-type","sessionId":"22222222-2222-4222-8222-222222222222","timestamp":"2026-11-11T09:00:01.000Z","payload":[1,2,3]}
+["a","json","array"]
+{"type":"user","isMeta":true,"uuid":"n2","sessionId":"22222222-2222-4222-8222-222222222222","timestamp":"2026-11-11T09:00:02.000Z","message":{"role":"user","content":"injected caveat"}}
+{"type":"assistant","uuid":"n3","sessionId":"22222222-2222-4222-8222-222222222222","timestamp":"2026-11-11T09:00:10.000Z","cwd":"/home/dev/notes","message":{"role":"assistant","content":"string reply"}}
+{"type":"assistant","uuid":"n4","sessionId":"22222222-2222-4222-8222-222222222222","message":{"role":"assistant","content":"no timestamp"}}
+{"type":"aiTitle","aiTitle":"Notes cleanup","sessionId":"22222222-2222-4222-8222-222222222222"}
