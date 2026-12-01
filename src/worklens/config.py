@@ -101,7 +101,7 @@ class OpenAICfg(BaseModel):
 
 class Consent(BaseModel):
     provider: str
-    base_url: str | None
+    base_url: str | None = None
     accepted_at: datetime
 
 

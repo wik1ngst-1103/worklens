@@ -218,3 +218,16 @@ def test_saved_config_mode_600(tmp_path: Path) -> None:
     save_config(Config(), path)
     assert (os.stat(path).st_mode & 0o777) == 0o600
     assert [p.name for p in tmp_path.iterdir()] == ["config.toml"]
+
+
+def test_roundtrip_anthropic_consent_without_base_url(tmp_path: Path) -> None:
+    path = tmp_path / "config.toml"
+    cfg = Config()
+    cfg.llm.provider = "anthropic"
+    cfg.llm.external_consent = Consent(
+        provider="anthropic", base_url=None, accepted_at=datetime(2026, 12, 1, tzinfo=UTC)
+    )
+    save_config(cfg, path)
+    loaded = load_config(path)
+    assert loaded == cfg
+    assert consent_valid(loaded)
