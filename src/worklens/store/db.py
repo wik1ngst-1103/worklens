@@ -55,7 +55,11 @@ CREATE VIRTUAL TABLE items_fts USING fts5(
 );
 """
 
-MIGRATIONS: list[str] = [_V1]
+_V2 = """
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+"""
+
+MIGRATIONS: list[str] = [_V1, _V2]
 
 
 def _check_fts5(conn: sqlite3.Connection) -> None:

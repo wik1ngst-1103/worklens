@@ -305,3 +305,63 @@ def test_digests(conn) -> None:
 
 def test_earliest_ingested_empty(conn) -> None:
     assert repo.earliest_ingested(conn) is None
+
+
+# --- v2: meta + ingest helpers ---------------------------------------------------
+
+
+def test_meta_roundtrip(conn: sqlite3.Connection) -> None:
+    assert repo.get_meta(conn, "last_ingest") is None
+    repo.set_meta(conn, "last_ingest", '{"files": 1}')
+    repo.set_meta(conn, "last_ingest", '{"files": 2}')
+    assert repo.get_meta(conn, "last_ingest") == '{"files": 2}'
+
+
+def test_v1_db_upgrades_to_v2(tmp_path: Path) -> None:
+    from worklens.store.db import _split
+
+    p = tmp_path / "old.db"
+    raw = sqlite3.connect(p)
+    for stmt in _split(MIGRATIONS[0]):
+        raw.execute(stmt)
+    raw.execute("PRAGMA user_version = 1")
+    raw.commit()
+    raw.close()
+    c = connect(p)
+    assert c.execute("PRAGMA user_version").fetchone()[0] == len(MIGRATIONS) >= 2
+    repo.set_meta(c, "k", "v")
+    assert repo.get_meta(c, "k") == "v"
+    c.close()
+
+
+def _brief(sid: str = "s1", start: datetime | None = None) -> SessionBrief:
+    st = start or D(1, 8)
+    return SessionBrief(
+        sid, "p1", st, st + timedelta(minutes=5), "t", "main", ["hi"], [], [], [], [], 7.0
+    )
+
+
+def test_get_brief_and_latest_chunk_end(conn: sqlite3.Connection) -> None:
+    assert repo.get_brief(conn, "s1", D(1, 8)) is None
+    assert repo.latest_chunk_end(conn, "s1") is None
+    b1 = _brief()
+    repo.add_brief(conn, b1, D(1, 8), D(1, 9))
+    repo.add_brief(conn, _brief(start=D(2, 8)), D(2, 8), D(2, 10))
+    assert repo.get_brief(conn, "s1", D(1, 8)) == b1
+    assert repo.latest_chunk_end(conn, "s1") == D(2, 10)
+
+
+def test_get_session_and_segments_for_session(conn: sqlite3.Connection) -> None:
+    assert repo.get_session(conn, "s1") is None
+    row = repo.SessionRow("s1", "p1", D(1, 8), D(1, 9), 3.0, "title", "main")
+    repo.upsert_session(conn, row)
+    assert repo.get_session(conn, "s1") == row
+    repo.update_session_title(conn, "s1", "new")
+    got = repo.get_session(conn, "s1")
+    assert got is not None and got.ai_title == "new"
+    repo.add_segments(conn, "s1", "p1", [Segment(D(2, 8), D(2, 9)), Segment(D(1, 8), D(1, 9))])
+    repo.add_segments(conn, "s2", "p1", [Segment(D(1, 8), D(1, 9))])
+    assert repo.segments_for_session(conn, "s1") == [
+        Segment(D(1, 8), D(1, 9)),
+        Segment(D(2, 8), D(2, 9)),
+    ]

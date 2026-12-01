@@ -86,6 +86,23 @@ def set_cwd_map(conn: sqlite3.Connection, cwd: str, project_id: str) -> None:
         )
 
 
+# --- meta ---------------------------------------------------------------------
+
+
+def get_meta(conn: sqlite3.Connection, key: str) -> str | None:
+    r = conn.execute("SELECT value FROM meta WHERE key = ?", (key,)).fetchone()
+    return None if r is None else str(r[0])
+
+
+def set_meta(conn: sqlite3.Connection, key: str, value: str) -> None:
+    with _tx(conn):
+        conn.execute(
+            "INSERT INTO meta(key, value) VALUES (?, ?) "
+            "ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            (key, value),
+        )
+
+
 # --- ingest state -------------------------------------------------------------
 
 
@@ -151,6 +168,28 @@ def upsert_session(conn: sqlite3.Connection, row: SessionRow) -> None:
         )
 
 
+def _session(r: sqlite3.Row) -> SessionRow:
+    return SessionRow(
+        r["id"],
+        r["project_id"],
+        _load(r["start"]),
+        _load(r["end"]),
+        r["active_minutes"],
+        r["ai_title"],
+        r["branch"],
+    )
+
+
+def get_session(conn: sqlite3.Connection, session_id: str) -> SessionRow | None:
+    r = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+    return None if r is None else _session(r)
+
+
+def update_session_title(conn: sqlite3.Connection, session_id: str, ai_title: str) -> None:
+    with _tx(conn):
+        conn.execute("UPDATE sessions SET ai_title = ? WHERE id = ?", (ai_title, session_id))
+
+
 def sessions_in(
     conn: sqlite3.Connection, start: datetime, end: datetime, project_ids: list[str] | None
 ) -> list[SessionRow]:
@@ -159,18 +198,7 @@ def sessions_in(
         'SELECT * FROM sessions WHERE start < ? AND "end" > ?' + extra + " ORDER BY start, id",
         [_ts(end), _ts(start), *args],
     )
-    return [
-        SessionRow(
-            r["id"],
-            r["project_id"],
-            _load(r["start"]),
-            _load(r["end"]),
-            r["active_minutes"],
-            r["ai_title"],
-            r["branch"],
-        )
-        for r in rows
-    ]
+    return [_session(r) for r in rows]
 
 
 # --- briefs -------------------------------------------------------------------
@@ -187,6 +215,23 @@ def add_brief(
             "json = excluded.json",
             (brief.session_id, _ts(chunk_start), _ts(chunk_end), brief.project_id, brief.to_json()),
         )
+
+
+def get_brief(
+    conn: sqlite3.Connection, session_id: str, chunk_start: datetime
+) -> SessionBrief | None:
+    r = conn.execute(
+        "SELECT json FROM session_briefs WHERE session_id = ? AND chunk_start = ?",
+        (session_id, _ts(chunk_start)),
+    ).fetchone()
+    return None if r is None else SessionBrief.from_json(r["json"])
+
+
+def latest_chunk_end(conn: sqlite3.Connection, session_id: str) -> datetime | None:
+    r = conn.execute(
+        "SELECT MAX(chunk_end) FROM session_briefs WHERE session_id = ?", (session_id,)
+    ).fetchone()
+    return None if r[0] is None else _load(r[0])
 
 
 def briefs_in(
@@ -214,6 +259,14 @@ def add_segments(
             "VALUES (?,?,?,?)",
             [(session_id, project_id, _ts(s.start), _ts(s.end)) for s in segs],
         )
+
+
+def segments_for_session(conn: sqlite3.Connection, session_id: str) -> list[Segment]:
+    rows = conn.execute(
+        'SELECT start, "end" FROM activity_segments WHERE session_id = ? ORDER BY start, "end"',
+        (session_id,),
+    )
+    return [Segment(_load(r["start"]), _load(r["end"])) for r in rows]
 
 
 def _segment_rows(
