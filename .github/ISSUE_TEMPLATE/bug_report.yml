@@ -1,0 +1,55 @@
+name: Bug report
+description: Something does not work as documented
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Do not paste tokens, API keys, real transcripts or private project names.** Redact anything sensitive before posting.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What did you run, what did you expect, what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. worklens report --period last-week
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `worklens doctor --json`
+      description: Paste the output. Check it first and redact usernames, paths or anything private.
+      render: json
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: WorkLens version (`worklens --version`)
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options: [Ubuntu, Other Linux, Windows 10, Windows 11, Other]
+    validations:
+      required: true
+  - type: input
+    id: install
+    attributes:
+      label: How did you install it (uv, pipx, binary)? Python version?
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant log lines
+      description: From `logs/worklens.log` in the data directory, redacted.
+      render: text
