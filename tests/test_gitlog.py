@@ -63,7 +63,7 @@ def test_commits_filtered_by_period_and_author(repo: Path) -> None:
     assert len(got[0].sha) == 40
     both = commits_in(str(repo), p, [ME, OTHER])
     assert [c.subject for c in both] == ["first", "theirs", "second"]
-    assert len(commits_in(str(repo), p, [])) == 3
+    assert commits_in(str(repo), p, []) == []  # no known author: never everyone's commits
 
 
 def test_half_open_end_boundary(repo: Path) -> None:

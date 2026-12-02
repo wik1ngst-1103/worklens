@@ -31,8 +31,11 @@ def _iso_utc(dt: datetime) -> str:
 def commits_in(repo_root: str, period: Period, author_emails: list[str]) -> list[Commit]:
     """Non-merge commits by ``author_emails`` in ``[period.start, period.end)``, oldest first.
 
-    Returns ``[]`` for anything unusable (alias ids, missing dirs, non-repos, no git).
+    Returns ``[]`` for anything unusable (alias ids, missing dirs, non-repos, no git) and
+    when ``author_emails`` is empty (never everyone's commits).
     """
+    if not author_emails:
+        return []
     try:
         if not Path(repo_root).is_dir():
             return []

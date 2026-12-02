@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import sqlite3
+import subprocess
 from collections.abc import Iterator
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -599,3 +602,37 @@ def test_period_summary_honours_redact_opts() -> None:
     assert '"hours": 3.0' in user  # hours still matched by the raw project name
     blob = s.model_dump_json()
     assert "ACME-Phoenix" not in blob and "lead@client.example" not in blob
+
+
+@pytest.mark.skipif(shutil.which("git") is None, reason="git not installed")
+def test_no_author_emails_means_no_commits_in_prompt(tmp_path: Path) -> None:
+    """Spec §11a: with no known author e-mail no commit reaches the LLM (real git, no fake)."""
+    repo_dir = tmp_path / "repo"
+    repo_dir.mkdir()
+    subprocess.run(["git", "init", "-q", str(repo_dir)], check=True, capture_output=True)
+    date = L(11, 3, 11).isoformat()
+    env = {**os.environ, "GIT_AUTHOR_DATE": date, "GIT_COMMITTER_DATE": date}
+    subprocess.run(
+        ["git", "-C", str(repo_dir), "-c", "user.name=Coworker",
+         "-c", "user.email=coworker@example.com", "-c", "commit.gpgsign=false",
+         "commit", "--allow-empty", "-q", "-m", "coworker private change"],
+        check=True, capture_output=True, env=env,
+    )  # fmt: skip
+    root = str(repo_dir)
+    conn = connect(tmp_path / "g.db")
+    project = ProjectRef(root, "repo")
+    repo.upsert_project(conn, project)
+    seed(conn, mk_brief(S1, L(11, 3, 10), project_id=root))
+    fake = FakeProvider(responder=echo_responder)
+    build_project_digest(
+        conn, fake, project, WEEK, lang="en", budget_tokens=60000, author_emails=[]
+    )
+    assert "coworker private change" not in fake.calls[0].user
+    # sanity: the same repo does yield the commit when its author is known
+    fake2 = FakeProvider(responder=echo_responder)
+    build_project_digest(
+        conn, fake2, project, WEEK, lang="vi", budget_tokens=60000,
+        author_emails=["coworker@example.com"],
+    )  # fmt: skip
+    assert "coworker private change" in fake2.calls[0].user
+    conn.close()

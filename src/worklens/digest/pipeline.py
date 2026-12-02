@@ -344,7 +344,13 @@ def _gather(ctx: _Ctx, period: Period) -> _Inputs:
     if not briefs:
         return _Inputs()
     tz = period.start.tzinfo
-    commits = gitlog.commits_in(ctx.project.id, period, list(ctx.author_emails)) if ctx.root else []
+    # commits only by known author e-mails: without one, `git log` would return everyone's
+    # commits (co-workers' work in the prompt) — spec §11a
+    commits = (
+        gitlog.commits_in(ctx.project.id, period, list(ctx.author_emails))
+        if ctx.root and ctx.author_emails
+        else []
+    )
     return _Inputs(
         tuple(_brief_in(ctx, b, tz) for b in briefs),
         tuple(
