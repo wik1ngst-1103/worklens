@@ -427,9 +427,10 @@ def test_project_root_never_in_pdf(
     digest = ProjectDigest(
         project="acme-portal",
         scope=f"Sửa {A.id}/src/app.py và thư mục {A.id}",
-        growth=[f"cấu hình ở {SECRET_ROOT}/other/x.toml"],
+        growth=[f"cấu hình ở {SECRET_ROOT}/other/x.toml", f"Đã làm trong {A.id}."],
     )
-    assert SECRET_ROOT not in render(_manual_report(digest), tmp_path, "m.pdf")
+    manual = render(_manual_report(digest), tmp_path, "m.pdf")
+    assert SECRET_ROOT not in manual and "secret-root" not in manual
 
     data = build(conn, cfg(sections=ReportSections(appendix=True)))
     text = render(data, tmp_path, "b.pdf")
@@ -574,3 +575,17 @@ def test_data_since_compares_local_dates(tmp_path: Path, commits: list[Any]) -> 
     data = build(c, cfg(), llm=False)
     assert data.data_since is None
     c.close()
+
+
+def test_pdf_root_scrub_handles_trailing_dot() -> None:
+    from types import SimpleNamespace
+
+    from worklens.report.pdf import _Clean
+
+    data = SimpleNamespace(
+        redact=SimpleNamespace(extra_patterns=(), redact_emails=False),
+        projects=[SimpleNamespace(ref=ProjectRef("/code/acme", "acme"))],
+    )
+    clean = _Clean(data)  # type: ignore[arg-type]
+    assert clean.text("worked in /code/acme.") == "worked in acme."
+    assert clean.text("cd /code/acme-old") == "cd /code/acme-old"

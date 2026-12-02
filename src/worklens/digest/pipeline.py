@@ -36,7 +36,7 @@ from worklens.digest.schema import (
 from worklens.llm.base import LLMError, LLMProvider
 from worklens.periods import Lang, Period
 from worklens.projects import ProjectRef
-from worklens.redact import redact_text
+from worklens.redact import redact_text, scrub_root
 from worklens.store import repo
 
 # Bump whenever prompts or the schema change: cache keys include it.
@@ -299,13 +299,7 @@ class _Ctx:
             extra_patterns=self.opts.extra_patterns,
             redact_emails=self.opts.redact_emails,
         )
-        root = self.root
-        if root and root in text:  # roots outside the known path prefixes
-            esc = re.escape(root)
-            text = re.sub(esc + r"[\\/]+", "", text)  # paths under the root -> relative
-            # the bare root only at a boundary, so siblings like <root>xyz stay intact
-            text = re.sub(esc + r"(?=$|[^\w.-])", lambda _m: self.project.name, text)
-        return text
+        return scrub_root(text, self.root, self.project.name)
 
     @property
     def language_name(self) -> str:

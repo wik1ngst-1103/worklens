@@ -348,6 +348,25 @@ def _compile_extra(patterns: tuple[str, ...]) -> tuple[re.Pattern[str], ...]:
     return tuple(compiled)
 
 
+# end of a bare project root: end of text, a non-name char, or trailing dots/dashes that do
+# not continue a name ("in /code/acme." -> root; "/code/acme.d", "/code/acme-old" -> siblings)
+_ROOT_END = r"(?=$|[^\w.-]|[.-]+(?![\w-]))"
+
+
+def scrub_root(text: str, root: str | None, name: str) -> str:
+    """Replace a literal project ``root`` in ``text``: paths under it become relative and the
+    bare root becomes the project ``name``. Siblings sharing the prefix stay intact.
+
+    For roots outside the known path prefixes, which :func:`redact_text` would not shorten
+    (single-segment paths, roots followed by punctuation).
+    """
+    if not root or root not in text:
+        return text
+    esc = re.escape(root)
+    text = re.sub(esc + r"[\\/]+", "", text)
+    return re.sub(esc + _ROOT_END, lambda _m: name, text)
+
+
 def redact_text(
     text: str,
     *,

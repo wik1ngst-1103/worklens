@@ -567,6 +567,7 @@ def test_root_scrub_respects_path_boundaries(tmp_path: Path, commits) -> None:
             L(11, 3, 10),
             project_id=root,
             commands=["ls /code/x/src/main.py /code/xyz/file", "cd /code/x"],
+            prompts=["worked in /code/x.", "next /code/x-old and /code/x.d", "then /code/x-"],
         ),
     )
     fake = FakeProvider(responder=echo_responder)
@@ -578,6 +579,9 @@ def test_root_scrub_respects_path_boundaries(tmp_path: Path, commits) -> None:
     assert "/code/xyz/file" in user
     assert "ls src/main.py" in user
     assert "cd acme" in user
+    assert "worked in acme." in user  # root before a sentence-ending dot
+    assert "/code/x-old" in user and "/code/x.d" in user  # siblings intact
+    assert "then acme-" in user
     conn.close()
 
 

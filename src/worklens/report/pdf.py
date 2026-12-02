@@ -9,7 +9,6 @@ markup.
 from __future__ import annotations
 
 import io
-import re
 from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
@@ -37,7 +36,7 @@ from reportlab.platypus import (
 )
 
 from worklens.periods import Lang
-from worklens.redact import redact_text
+from worklens.redact import redact_text, scrub_root
 from worklens.report._fonts import FACES, register_reportlab
 from worklens.report.charts import hours_by_project_png
 from worklens.report.i18n import fmt_date, fmt_hours, t
@@ -82,10 +81,7 @@ class _Clean:
 
     def text(self, s: str) -> str:
         for root, name in self._roots:
-            if root in s:
-                esc = re.escape(root)
-                s = re.sub(esc + r"[\\/]+", "", s)
-                s = re.sub(esc + r"(?=$|[^\w.-])", name.replace("\\", "\\\\"), s)
+            s = scrub_root(s, root, name)
         return redact_text(
             s, extra_patterns=self._opts.extra_patterns, redact_emails=self._opts.redact_emails
         )

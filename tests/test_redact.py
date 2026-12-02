@@ -388,3 +388,33 @@ def test_truncated_token_prefixes_redacted(text: str, tail: str) -> None:
 )
 def test_truncation_patterns_no_false_positives(text: str) -> None:
     assert redact_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("worked in /code/acme.", "worked in acme."),
+        ("worked in /code/acme...", "worked in acme..."),
+        ("cd /code/acme-", "cd acme-"),
+        ("see /code/acme/src/a.py", "see src/a.py"),
+        ("repo /code/acme, done", "repo acme, done"),
+        ("path=/code/acme;", "path=acme;"),
+        ("/code/acme", "acme"),
+        ("(/code/acme)", "(acme)"),
+        ("cd /code/acme-old && ls", "cd /code/acme-old && ls"),
+        ("ls /code/acme.d/conf", "ls /code/acme.d/conf"),
+        ("ls /code/acmexyz", "ls /code/acmexyz"),
+        ("ls /code/acme_2", "ls /code/acme_2"),
+    ],
+)
+def test_scrub_root_boundaries(text: str, expected: str) -> None:
+    from worklens.redact import scrub_root
+
+    assert scrub_root(text, "/code/acme", "acme") == expected
+
+
+def test_scrub_root_windows_and_backslash_name() -> None:
+    from worklens.redact import scrub_root
+
+    assert scrub_root("C:\\code\\acme. x", "C:\\code\\acme", "a\\b") == "a\\b. x"
+    assert scrub_root("C:\\code\\acme\\src\\m.py", "C:\\code\\acme", "acme") == "src\\m.py"
