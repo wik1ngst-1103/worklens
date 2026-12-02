@@ -10,7 +10,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from worklens.config import Config
+from worklens.config import ClaudeCliCfg, Config
 from worklens.llm.base import ClaudeNotFound, LLMError, safe_error_text
 
 # argv on Windows is limited (~32k chars); longer system prompts travel on stdin instead.
@@ -70,6 +70,26 @@ def locate_claude() -> Path | None:
     return None
 
 
+def resolve_claude_command(cfg: Config | ClaudeCliCfg) -> list[str]:
+    """argv prefix that starts Claude Code: ``llm.claude_cli.command`` -> ``.path`` ->
+    PATH / usual locations. Raises :class:`ClaudeNotFound`. Never runs anything."""
+    c = cfg.llm.claude_cli if isinstance(cfg, Config) else cfg
+    if c.command:
+        return list(c.command)
+    if c.path:
+        path = Path(c.path).expanduser()
+        if not path.is_file():
+            raise ClaudeNotFound(
+                f"llm.claude_cli.path points to a missing file: {c.path}. "
+                "Fix llm.claude_cli.path or unset it."
+            )
+        return [str(path)]
+    found = locate_claude()
+    if found is not None:
+        return [str(found)]
+    raise ClaudeNotFound(_NOT_FOUND)
+
+
 def _stdout_summary(stdout: str) -> str:
     """Describe stdout of a failed run without echoing model output (may derive from prompt)."""
     try:
@@ -126,20 +146,7 @@ class ClaudeCliProvider:
 
     def _resolve(self) -> tuple[list[str], bool]:
         """Return (argv prefix, user-supplied ``command``)."""
-        if self._cfg.command:
-            return list(self._cfg.command), True
-        if self._cfg.path:
-            path = Path(self._cfg.path).expanduser()
-            if not path.is_file():
-                raise ClaudeNotFound(
-                    f"llm.claude_cli.path points to a missing file: {self._cfg.path}. "
-                    "Fix llm.claude_cli.path or unset it."
-                )
-            return [str(path)], False
-        found = locate_claude()
-        if found is not None:
-            return [str(found)], False
-        raise ClaudeNotFound(_NOT_FOUND)
+        return resolve_claude_command(self._cfg), bool(self._cfg.command)
 
     def complete(self, system: str, user: str, *, json_schema: dict[str, Any] | None = None) -> str:
         # json_schema is not forwarded: output is validated by the pipeline instead.

@@ -10,7 +10,7 @@ from worklens.llm.base import (
     LLMProvider,
     confirmation_matches,
 )
-from worklens.llm.claude_cli import common_locations, locate_claude
+from worklens.llm.claude_cli import common_locations, locate_claude, resolve_claude_command
 from worklens.llm.factory import consent_target, get_provider, record_consent
 
 __all__ = [
@@ -27,4 +27,5 @@ __all__ = [
     "get_provider",
     "locate_claude",
     "record_consent",
+    "resolve_claude_command",
 ]

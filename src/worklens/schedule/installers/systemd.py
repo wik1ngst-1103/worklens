@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from pathlib import Path
 
 from worklens.schedule.installers import _base
@@ -95,3 +96,14 @@ def status() -> str:
     except OSError as e:
         return f"systemctl unavailable: {e}"
     return (proc.stdout or proc.stderr or "").strip()
+
+
+def is_installed() -> bool:
+    """Timer unit file present and enabled for the user manager (no output parsing)."""
+    if not (unit_dir() / TIMER).is_file():
+        return False
+    try:
+        proc = _base.run_cmd(["systemctl", "--user", "is-enabled", TIMER], timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0

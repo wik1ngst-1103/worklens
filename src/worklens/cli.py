@@ -20,7 +20,7 @@ from rich.table import Table
 
 from worklens import __version__, commands
 from worklens.commands import CliError
-from worklens.config import config_path, save_config
+from worklens.config import Config, config_path, save_config
 from worklens.report.i18n import fmt_hours
 
 app = typer.Typer(
@@ -495,11 +495,31 @@ def config_edit() -> None:
 @config_app.command("set")
 def config_set(
     key: Annotated[str, typer.Argument(help="Dotted key, e.g. report.language.")],
-    value: Annotated[str, typer.Argument(help="Value (lists: comma-separated or JSON).")],
+    value: Annotated[
+        str | None,
+        typer.Argument(
+            help="Value (lists: comma-separated or JSON). For secret keys, give `-` or omit "
+            "it to type the secret hidden (or pipe it on stdin), keeping it out of shell history."
+        ),
+    ] = None,
 ) -> None:
-    """Set one configuration value (secrets go to the OS keyring)."""
+    """Set one configuration value (secrets go to the OS keyring).
+
+    Secret keys: telegram.bot_token, llm.anthropic.api_key, llm.openai_compat.api_key.
+    Example: worklens config set telegram.bot_token -
+    """
     with guard():
         cfg = commands.load()
+        if key in commands.SECRET_KEYS and value in (None, "-"):
+            if commands.stdin_is_tty():
+                value = str(typer.prompt(key, hide_input=True, default="", show_default=False))
+            else:
+                value = sys.stdin.readline()
+            value = value.strip()
+            if not value:
+                raise CliError(f"No value given for {key}; nothing was saved.")
+        elif value is None:
+            raise CliError(f"Missing VALUE for {key}.")
 
         def ask(prompt: str) -> str:
             typer.echo(prompt)
@@ -528,8 +548,10 @@ def doctor(as_json: JsonOpt = False) -> None:
     """Check the setup and print hints (always exits 0)."""
     from worklens.doctor import run_checks
 
-    with guard():
+    try:
         checks = run_checks(commands.load())
+    except CliError as e:  # diagnose with defaults instead of failing (exit code stays 0)
+        checks = run_checks(Config(), config_error=str(e))
     if as_json:
         emit_json([c.as_json() for c in checks])
         return

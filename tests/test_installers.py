@@ -312,3 +312,54 @@ def test_main_module_runs_cli() -> None:
         [sys.executable, "-m", "worklens", "--version"], capture_output=True, text=True, timeout=60
     )
     assert proc.returncode == 0 and proc.stdout.startswith("worklens ")
+
+
+# --- is_installed -------------------------------------------------------------------------
+
+
+def test_systemd_is_installed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fake_run: FakeRun
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    assert systemd.is_installed() is False  # no timer file: systemctl not even asked
+    assert fake_run.calls == []
+    systemd.install(EXE)
+    fake_run.calls.clear()
+    assert systemd.is_installed() is True
+    assert fake_run.calls[-1][0] == ["systemctl", "--user", "is-enabled", "worklens.timer"]
+    fake_run.handler = lambda _a, _i: (1, "disabled\n", "")
+    assert systemd.is_installed() is False
+
+
+def test_systemd_is_installed_without_systemctl(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    unit = tmp_path / "cfg" / "systemd" / "user"
+    unit.mkdir(parents=True)
+    (unit / "worklens.timer").write_text("x", encoding="utf-8")
+
+    def boom(args: list[str], *, input: str | None = None, timeout: float = 30) -> Result:
+        raise OSError("no systemctl")
+
+    monkeypatch.setattr(_base, "run_cmd", boom)
+    assert systemd.is_installed() is False
+
+
+def test_cron_is_installed(fake_run: FakeRun) -> None:
+    block = cron.render(EXE, path_env=PATH_ENV)
+    fake_run.handler = lambda _a, _i: (0, "0 1 * * * other\n" + block, "")
+    assert cron.is_installed() is True
+    fake_run.handler = lambda _a, _i: (0, "0 1 * * * other\n", "")
+    assert cron.is_installed() is False
+    fake_run.handler = lambda _a, _i: (1, "", "no crontab for u")
+    assert cron.is_installed() is False
+    fake_run.handler = lambda _a, _i: (1, "", "permission denied")
+    assert cron.is_installed() is False
+
+
+def test_windows_is_installed(fake_run: FakeRun) -> None:
+    assert windows_task.is_installed() is True
+    assert fake_run.calls[-1][0] == ["schtasks", "/Query", "/TN", "WorkLens"]
+    fake_run.handler = lambda _a, _i: (1, "", "ERROR: not found")
+    assert windows_task.is_installed() is False

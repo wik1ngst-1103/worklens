@@ -22,7 +22,7 @@ from worklens import commands
 from worklens.config import Config, claude_projects_dir, config_path, consent_valid
 from worklens.ingest.incremental import LAST_INGEST_KEY
 from worklens.ingest.locate import iter_transcript_files
-from worklens.llm import locate_claude
+from worklens.llm import ClaudeNotFound, resolve_claude_command
 from worklens.notify.telegram import NotifyError
 from worklens.secrets import SecretName, get_secret, secret_source
 from worklens.store import repo
@@ -77,34 +77,25 @@ def _claude_dir(cfg: Config) -> Check:
 
 def _claude_cli(cfg: Config) -> Check:
     needed = cfg.llm.provider == "claude_cli"
-    c = cfg.llm.claude_cli
-    exe: str | None
-    if c.command:
-        exe = shutil.which(c.command[0]) or (c.command[0] if Path(c.command[0]).is_file() else None)
-        args = [*c.command, "--version"]
-    else:
-        if c.path:
-            p = Path(c.path).expanduser()
-            exe = str(p) if p.is_file() else None
-        else:
-            found = locate_claude()
-            exe = None if found is None else str(found)
-        args = [exe or "claude", "--version"]
-    if exe is None:
+    try:
+        argv = resolve_claude_command(cfg)
+    except ClaudeNotFound as e:
+        detail = str(e).split(". ")[0]
         return Check(
             "claude_cli",
             False if needed else None,
-            "`claude` not found" + ("" if needed else " (not needed by the current provider)"),
+            detail + ("" if needed else " (not needed by the current provider)"),
             "Install Claude Code, or set its full path: "
             "worklens config set llm.claude_cli.path <path to claude>",
         )
-    proc = run_cmd(args)
+    shown = " ".join(argv)
+    proc = run_cmd([*argv, "--version"])
     if proc is None or proc.returncode != 0:
         return Check(
-            "claude_cli", None, f"found {exe}, but `--version` failed", "Run `claude --version`."
+            "claude_cli", None, f"found {shown}, but `--version` failed", "Run `claude --version`."
         )
     version = (proc.stdout or "").strip().splitlines()
-    return Check("claude_cli", True, f"{exe} ({version[0] if version else 'version unknown'})")
+    return Check("claude_cli", True, f"{shown} ({version[0] if version else 'version unknown'})")
 
 
 def _git() -> Check:
@@ -133,24 +124,19 @@ def _telegram(cfg: Config) -> Check:
     return Check("telegram", True, f"@{username}, chat_id set")
 
 
-def _looks_installed(text: str) -> bool:
-    low = text.lower()
-    bad = ("not installed", "0 timers listed", "unavailable", "no crontab", "failed", "error")
-    return bool(low.strip()) and not any(b in low for b in bad)
-
-
 def _scheduler() -> Check:
     name, mod = commands.installer()
-    text = str(mod.status())
-    if _looks_installed(text):
+    if mod.is_installed():
         return Check("scheduler", True, f"{name} job installed")
     return Check(
         "scheduler", False, f"{name} job not installed", "Run `worklens schedule install`."
     )
 
 
-def _config_file(cfg: Config) -> Check:
+def _config_file(cfg: Config, error: str | None = None) -> Check:
     path = config_path()
+    if error is not None:
+        return Check("config_file", False, error, f"Fix or remove {path}.")
     if not path.exists():
         return Check("config_file", None, f"{path} does not exist", "Run `worklens init`.")
     if sys.platform != "win32":
@@ -265,7 +251,11 @@ def _safe(name: str, fn: Callable[[], Check | None]) -> Check | None:
         return Check(name, False, f"check failed: {type(e).__name__}", "")
 
 
-def run_checks(cfg: Config, conn: sqlite3.Connection | None = None) -> list[Check]:
+def run_checks(
+    cfg: Config, conn: sqlite3.Connection | None = None, *, config_error: str | None = None
+) -> list[Check]:
+    """All checks. ``config_error``: the config file failed to load and ``cfg`` is the
+    default config; reported as a failed ``config_file`` check, the rest still run."""
     own = conn is None
     out: list[Check | None] = [
         _safe("claude_dir", lambda: _claude_dir(cfg)),
@@ -273,7 +263,7 @@ def run_checks(cfg: Config, conn: sqlite3.Connection | None = None) -> list[Chec
         _safe("git", _git),
         _safe("telegram", lambda: _telegram(cfg)),
         _safe("scheduler", _scheduler),
-        _safe("config_file", lambda: _config_file(cfg)),
+        _safe("config_file", lambda: _config_file(cfg, config_error)),
         _safe("cleanup_period", lambda: _cleanup_period(cfg)),
         _safe("consent", lambda: _consent(cfg)),
         _safe("linger", _linger),

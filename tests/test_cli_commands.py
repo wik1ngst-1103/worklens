@@ -3,6 +3,7 @@ the offline fake LLM, an in-memory keyring and fake Telegram/installer (no netwo
 
 from __future__ import annotations
 
+import io
 import json
 import shutil
 import sqlite3
@@ -16,14 +17,16 @@ from typing import Any
 import keyring
 import keyring.backends.fail
 import pytest
+import questionary
 from freezegun import freeze_time
 from keyring.backend import KeyringBackend
 from pypdf import PdfReader
 from typer.testing import CliRunner
 
-from worklens import commands, doctor
+from worklens import commands, doctor, wizard
 from worklens.cli import app
 from worklens.config import Config, ScheduleConfig, load_config, save_config
+from worklens.llm import claude_cli
 from worklens.store.db import connect
 
 FIXTURES = Path(__file__).parent / "fixtures" / "claude"
@@ -81,6 +84,9 @@ class FakeInstaller:
 
     def status(self) -> str:
         return "fake timer active" if self.installed else "not installed"
+
+    def is_installed(self) -> bool:
+        return bool(self.installed)
 
 
 @dataclass
@@ -451,7 +457,7 @@ def test_doctor_reports_missing_claude(env: Env, monkeypatch: pytest.MonkeyPatch
     cfg = env.cfg()
     cfg.claude_dir = str(env.tmp / "missing")
     env.save(cfg)
-    monkeypatch.setattr(doctor, "locate_claude", lambda: None)
+    monkeypatch.setattr(claude_cli, "locate_claude", lambda: None)
     r = env.invoke("doctor", "--json")
     assert r.exit_code == 0, r.output
     checks = {c["name"]: c for c in json.loads(r.stdout)}
@@ -469,7 +475,7 @@ def test_doctor_checks_ok_paths(env: Env, monkeypatch: pytest.MonkeyPatch, tmp_p
     (env.tmp / "claude" / "settings.json").write_text('{"cleanupPeriodDays": 20}')
     fake_claude = tmp_path / "claude-bin"
     fake_claude.write_text("")
-    monkeypatch.setattr(doctor, "locate_claude", lambda: fake_claude)
+    monkeypatch.setattr(claude_cli, "locate_claude", lambda: fake_claude)
     monkeypatch.setattr(
         doctor, "run_cmd", lambda args, timeout=10: SimpleNamespace(returncode=0, stdout="2.1 (x)")
     )
@@ -562,3 +568,234 @@ def test_help_lists_commands(env: Env) -> None:
         "purge",
     ):
         assert name in r.output
+
+
+# --- fix round: resilient doctor, rebuild bounds, hidden secrets, interactive paths ---------
+
+
+class Script:
+    """Replaces questionary prompts with scripted answers (None = Ctrl-C), in order."""
+
+    KINDS = ("confirm", "text", "password", "select", "checkbox")
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, steps: list[tuple[str, Any]]) -> None:
+        self.steps = list(steps)
+        self.prompts: list[tuple[str, str, dict[str, Any]]] = []
+        for kind in self.KINDS:
+            monkeypatch.setattr(questionary, kind, self._make(kind))
+
+    def _make(self, kind: str) -> Any:
+        def prompt(message: str, *args: Any, **kwargs: Any) -> Any:
+            self.prompts.append((kind, message, kwargs))
+            assert self.steps, f"unexpected {kind} prompt: {message}"
+            expected, answer = self.steps.pop(0)
+            assert expected == kind, f"expected {expected}, got {kind}: {message}"
+            return SimpleNamespace(ask=lambda: answer)
+
+        return prompt
+
+
+def test_doctor_bad_config_still_runs_checks(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    env.cfg_path.write_text("this is = = not toml", encoding="utf-8")
+    monkeypatch.setattr(claude_cli, "locate_claude", lambda: None)
+    r = env.invoke("doctor", "--json")
+    assert r.exit_code == 0, r.output
+    checks = {c["name"]: c for c in json.loads(r.stdout)}
+    assert checks["config_file"]["ok"] is False
+    assert "Invalid config" in checks["config_file"]["detail"]
+    assert {"claude_dir", "claude_cli", "telegram", "scheduler", "consent"} <= set(checks)
+    r = env.invoke("doctor")
+    assert r.exit_code == 0 and "config_file" in r.output
+
+
+def test_doctor_scheduler_uses_is_installed(env: Env) -> None:
+    env.installer.status = lambda: "error: confusing text"  # type: ignore[method-assign]
+    env.installer.installed.append(["worklens"])
+    checks = {c.name: c for c in doctor.run_checks(env.cfg())}
+    assert checks["scheduler"].ok is True
+    env.installer.installed.clear()
+    env.installer.status = lambda: "looks fine"  # type: ignore[method-assign]
+    checks = {c.name: c for c in doctor.run_checks(env.cfg())}
+    assert checks["scheduler"].ok is False
+
+
+def test_doctor_claude_cli_uses_configured_command(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    seen: list[list[str]] = []
+
+    def run(args: list[str], timeout: float = 10) -> Any:
+        seen.append(args)
+        return SimpleNamespace(returncode=0, stdout="9.9 (Claude Code)")
+
+    monkeypatch.setattr(doctor, "run_cmd", run)
+    cfg = env.cfg()
+    cfg.llm.claude_cli.command = ["wsl", "claude"]
+    checks = {c.name: c for c in doctor.run_checks(cfg)}
+    assert checks["claude_cli"].ok is True
+    assert ["wsl", "claude", "--version"] in seen
+    cfg.llm.claude_cli.command = None
+    cfg.llm.claude_cli.path = str(env.tmp / "nope" / "claude")
+    checks = {c.name: c for c in doctor.run_checks(cfg)}
+    assert checks["claude_cli"].ok is False and "missing file" in checks["claude_cli"].detail
+
+
+def test_index_rebuild_skips_incomplete_week(env: Env) -> None:
+    with freeze_time("2026-11-12 12:00:00"):  # inside the only week with data
+        r = env.invoke("index", "rebuild", "--from", "2026-11-01")
+    assert r.exit_code == 0, r.output
+    with env.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 0
+    with freeze_time("2026-11-16 00:30:00"):  # the week ended 30 minutes ago
+        r = env.invoke("index", "rebuild", "--from", "2026-11-01", "--to", "2026-11-30")
+    assert r.exit_code == 0, r.output
+    assert "Rebuilt 3" in r.output
+    with env.db() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM items").fetchone()[0] == 3
+
+
+@pytest.mark.parametrize("args", [["-"], []])
+def test_config_set_secret_from_stdin(env: Env, args: list[str]) -> None:
+    r = env.invoke("config", "set", "telegram.bot_token", *args, input=TOKEN + "\n")
+    assert r.exit_code == 0, r.output
+    assert TOKEN not in r.output
+    assert env.keyring.get_password("worklens", "telegram_token") == TOKEN
+
+
+def test_config_set_secret_prompt_rules(env: Env) -> None:
+    assert env.invoke("config", "set", "telegram.bot_token", input="\n").exit_code == 1
+    assert env.invoke("config", "set", "report.author").exit_code == 1  # non-secret needs VALUE
+    assert env.keyring.get_password("worklens", "telegram_token") is None
+    r = env.invoke("config", "set", "--help")
+    assert "-" in r.output and "secret" in r.output.lower()
+
+
+def test_config_set_secret_hidden_prompt_on_tty(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[dict[str, Any]] = []
+
+    def fake_prompt(text: str, **kw: Any) -> str:
+        asked.append(kw)
+        return TOKEN
+
+    monkeypatch.setattr(commands, "stdin_is_tty", lambda: True)
+    monkeypatch.setattr("worklens.cli.typer.prompt", fake_prompt)
+    r = env.invoke("config", "set", "telegram.bot_token", "-")
+    assert r.exit_code == 0, r.output
+    assert asked and asked[0].get("hide_input") is True
+    assert env.keyring.get_password("worklens", "telegram_token") == TOKEN
+
+
+def test_report_interactive_menu(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    with env.db() as conn:
+        commands.refresh(conn, env.cfg(), progress=False)
+        notes_id = next(p.id for p in commands.repo.list_projects(conn) if p.name == "notes")
+    script = Script(
+        monkeypatch,
+        [
+            ("checkbox", [notes_id]),
+            ("select", "custom"),
+            ("text", "2026-11-09"),
+            ("text", "2026-11-15"),
+        ],
+    )
+    monkeypatch.setattr(commands, "is_tty", lambda: True)
+    with freeze_time("2026-11-20 12:00:00"):
+        r = env.invoke("report")
+    assert r.exit_code == 0, r.output
+    assert (env.out / "worklens_2026-11-09_2026-11-15_notes.pdf").is_file()
+    choices = script.prompts[0][2]["choices"]
+    assert len(choices) == 3
+    assert all("giờ" in c.title for c in choices)  # fmt_hours in report.language
+
+
+def test_interactive_selection_named_period_and_cancel(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cfg = env.cfg()
+    with env.db() as conn:
+        commands.refresh(conn, cfg, progress=False)
+        Script(monkeypatch, [("checkbox", []), ("select", "last-week")])
+        with freeze_time("2026-11-18 12:00:00"):
+            ids, names, period = commands.interactive_selection(conn, cfg)
+        assert ids is None and names is None
+        assert period.start.date().isoformat() == "2026-11-09" and period.kind == "week"
+        Script(monkeypatch, [("checkbox", None)])
+        with freeze_time("2026-11-18 12:00:00"), pytest.raises(commands.CliError):
+            commands.interactive_selection(conn, cfg)
+
+
+def make_wizard(env: Env) -> wizard.Wizard:
+    from rich.console import Console
+
+    return wizard.Wizard(env.cfg(), wizard.InitOptions(), Console(file=io.StringIO()))
+
+
+def test_wizard_llm_consent_declined(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    w = make_wizard(env)
+    Script(
+        monkeypatch,
+        [
+            ("select", "openai_compat"),
+            ("text", "https://llm.example/v1"),
+            ("text", "gpt-x"),
+            ("password", ""),
+            ("text", "no"),
+        ],
+    )
+    w.llm()
+    assert w.cfg.llm.provider == "claude_cli"
+    assert w.cfg.llm.external_consent is None
+    assert w.cfg.llm.openai_compat.base_url == "https://api.openai.com/v1"
+
+
+def test_wizard_llm_consent_accepted(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    w = make_wizard(env)
+    Script(
+        monkeypatch, [("select", "anthropic"), ("text", ""), ("password", ""), ("text", "dong y")]
+    )
+    w.llm()
+    assert w.cfg.llm.provider == "anthropic"
+    assert w.cfg.llm.external_consent is not None
+
+
+def test_wizard_schedule_edit(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    w = make_wizard(env)
+    Script(
+        monkeypatch,
+        [("confirm", False), ("select", "fri"), ("text", "25:00"), ("text", "07:45")],
+    )
+    w.schedule()
+    weekly = w.cfg.schedules[0]
+    assert weekly.weekday == "fri" and weekly.at == "07:45"
+
+
+def test_init_ctrl_c_first_prompt_leaves_config_unchanged(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    before = env.cfg_path.read_bytes()
+    Script(monkeypatch, [("confirm", None)])
+    r = env.invoke("init")
+    assert r.exit_code == 1
+    assert "Cancelled" in r.output
+    assert env.cfg_path.read_bytes() == before
+
+
+def test_init_ctrl_c_mid_step_keeps_completed_steps_only(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    Script(
+        monkeypatch,
+        [
+            ("confirm", True),  # use claude dir
+            ("select", "en"),
+            ("text", "Dev Two"),
+            ("password", ""),  # skip Telegram
+            ("select", "anthropic"),
+            ("text", None),  # Ctrl-C at the model prompt
+        ],
+    )
+    r = env.invoke("init")
+    assert r.exit_code == 1
+    cfg = env.cfg()
+    assert cfg.report.language == "en" and cfg.report.author == "Dev Two"
+    assert cfg.llm.provider == "claude_cli"

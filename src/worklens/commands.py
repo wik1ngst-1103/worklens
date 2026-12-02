@@ -63,6 +63,7 @@ from worklens.periods import (
 )
 from worklens.projects import ProjectRef
 from worklens.report import ReportData, build_report, render_pdf, report_filename
+from worklens.report.i18n import fmt_hours
 from worklens.schedule.installers import InstallerError, detect_installer, get_installer
 from worklens.schedule.runner import (
     RunItem,
@@ -137,6 +138,13 @@ def tz_of(cfg: Config) -> ZoneInfo:
         return resolve_tz(cfg.time.timezone)
     except ValueError as e:
         raise CliError(f"{e} (fix: worklens config set time.timezone <IANA name>)") from None
+
+
+def stdin_is_tty() -> bool:
+    try:
+        return sys.stdin.isatty()
+    except (AttributeError, ValueError):
+        return False
 
 
 def is_tty() -> bool:
@@ -416,7 +424,10 @@ def interactive_selection(
         picked = questionary.checkbox(
             "Projects (space to toggle, enter to confirm; none = all)",
             choices=[
-                questionary.Choice(f"{s.name}  (~{s.hours:.1f} h, {s.sessions} sessions)", s.id)
+                questionary.Choice(
+                    f"{s.name}  ({fmt_hours(s.hours, cfg.report.language)}, {s.sessions} sessions)",
+                    s.id,
+                )
                 for s in recent
             ],
         ).ask()
@@ -515,8 +526,10 @@ def rebuild_digests(
     except LLMError as e:
         raise CliError(str(e), 1) from None
     weeks: list[Period] = []
+    now = now_in(tz)
     p = week_of(first, tz)
-    while p.start.date() <= last:
+    # complete weeks only: digests of a week still in progress would be redone anyway (A5)
+    while p.start.date() <= last and p.end <= now:
         weeks.append(p)
         p = week_of(p.end.date(), tz)
     refs = [r for r in repo.list_projects(conn) if not _denied(r, cfg)]

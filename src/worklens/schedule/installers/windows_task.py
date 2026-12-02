@@ -114,3 +114,12 @@ def status() -> str:
     if proc.returncode != 0:
         return "not installed"
     return (proc.stdout or "").strip()
+
+
+def is_installed() -> bool:
+    """``schtasks /Query`` finds the WorkLens task (exit code only)."""
+    try:
+        proc = _base.run_cmd(["schtasks", "/Query", "/TN", TASK_NAME], timeout=15)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return proc.returncode == 0

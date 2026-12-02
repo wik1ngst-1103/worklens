@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import shlex
+import subprocess
 
 from worklens.schedule.installers import _base
 from worklens.schedule.installers._base import InstallerError
@@ -109,3 +110,11 @@ def status() -> str:
     start = current.index(BEGIN)
     end = current.find(END, start)
     return current[start : end + len(END) if end >= 0 else None]
+
+
+def is_installed() -> bool:
+    """The WorkLens marker block is present in the user crontab."""
+    try:
+        return BEGIN in _read()
+    except (InstallerError, subprocess.SubprocessError):
+        return False
