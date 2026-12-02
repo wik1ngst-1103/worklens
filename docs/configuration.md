@@ -24,7 +24,7 @@ Missing keys use the defaults below. Unknown or invalid values are rejected with
 | Variable | Purpose |
 |---|---|
 | `WORKLENS_CONFIG_DIR` | Folder containing `config.toml` |
-| `WORKLENS_DATA_DIR` | Data directory (`worklens.db`, `logs/`, `run.lock`) |
+| `WORKLENS_DATA_DIR` | Data directory (`worklens.db`, `logs/`, `run.lock`, `run-due-state.json`) |
 | `CLAUDE_CONFIG_DIR` | Claude Code's config folder; transcripts are read from its `projects` subfolder. `worklens init` saves it as `claude_dir`, and `worklens schedule install` passes it to the scheduled job (which does not inherit your shell's environment); `worklens doctor` warns if it is set but not saved |
 | `WORKLENS_TELEGRAM_TOKEN` | Telegram bot token (wins over keyring and config) |
 | `ANTHROPIC_API_KEY` | Key for the `anthropic` provider |

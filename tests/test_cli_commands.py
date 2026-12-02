@@ -440,6 +440,31 @@ def test_run_due_exits_zero_on_bad_config(env: Env) -> None:
     r = env.invoke("run-due")
     assert r.exit_code == 0
     assert env.invoke("projects").exit_code == 1
+    log = (env.data / "logs" / "worklens.log").read_text(encoding="utf-8")
+    assert "config" in log and "not toml" not in log
+    assert env.telegram.messages == []  # chat id never known: log only
+
+
+def test_run_due_bad_config_notifies_once(env: Env) -> None:
+    with_telegram(env)
+    good = env.cfg_path.read_text(encoding="utf-8")
+    with freeze_time("2026-11-18 12:00:00"):
+        assert env.invoke("run-due").exit_code == 0  # remembers the delivery target
+    sent = len(env.telegram.messages)
+    env.cfg_path.write_text("this is = = not toml", encoding="utf-8")
+    for _ in range(2):
+        assert env.invoke("run-due").exit_code == 0
+    notices = env.telegram.messages[sent:]
+    assert len(notices) == 1  # once per error kind
+    chat, text = notices[0]
+    assert chat == "4242" and "worklens doctor" in text
+    assert str(env.cfg_path) not in text and "not toml" not in text
+    env.cfg_path.write_text(good, encoding="utf-8")
+    with freeze_time("2026-11-18 13:00:00"):
+        assert env.invoke("run-due").exit_code == 0  # success resets the notice state
+    env.cfg_path.write_text("this is = = not toml", encoding="utf-8")
+    assert env.invoke("run-due").exit_code == 0
+    assert len(env.telegram.messages) == sent + 2
 
 
 # --- notify / doctor / purge / init ----------------------------------------------------------

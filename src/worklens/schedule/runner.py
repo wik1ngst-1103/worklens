@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import calendar
 import fnmatch
+import json
 import logging
 import os
 import re
@@ -55,6 +56,9 @@ ANCHOR_KEY = "schedule_anchor:{name}"
 DELIVERED_KEY = "schedule_delivered_through:{name}:{period}"
 ERROR_KEY = "run_error:{scope}"  # last notified run-level error kind; "" once a run succeeds
 GLOBAL_SCOPE = "*"
+# delivery target remembered outside the config (data dir), so a run that cannot read the
+# config can still notify the user: {"chat_id", "lang", "notified": last start-error kind}
+STATE_FILE = "run-due-state.json"
 NOT_CONFIGURED = "telegram not configured"
 
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -172,6 +176,12 @@ _MSG: dict[str, dict[str, str]] = {
             "Xem chi tiết trong worklens.log."
         ),
         "reason.internal": "lỗi nội bộ ({kind}). Xem chi tiết trong worklens.log.",
+        "start_failed": (
+            "⚠️ WorkLens: lần chạy theo lịch không khởi động được ({what}). "
+            "Không có báo cáo nào được gửi cho tới khi sửa xong. Chạy: worklens doctor"
+        ),
+        "what.config": "không đọc được tệp cấu hình",
+        "what.other": "lỗi {kind}",
     },
     "en": {
         "empty": "WorkLens “{name}”: No activity in {label}.",
@@ -205,6 +215,12 @@ _MSG: dict[str, dict[str, str]] = {
             "See worklens.log for details."
         ),
         "reason.internal": "internal error ({kind}). See worklens.log for details.",
+        "start_failed": (
+            "⚠️ WorkLens: the scheduled run could not start ({what}). "
+            "No reports are sent until this is fixed. Run: worklens doctor"
+        ),
+        "what.config": "the config file could not be read",
+        "what.other": "{kind} error",
     },
 }
 
@@ -315,7 +331,77 @@ def run_due(
             moment = now or datetime.now(UTC)
             if moment.tzinfo is None:
                 moment = moment.astimezone()
+            remember_target(ddir, cfg)
             return _Run(cfg, conn, moment, provider_factory, telegram_factory).run(ingest)
+    finally:
+        scope.close()
+
+
+# --- start-up failures (config unreadable...) ---------------------------------------------
+
+
+def _read_state(ddir: Path) -> dict[str, str]:
+    try:
+        raw = json.loads((ddir / STATE_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k: v for k, v in raw.items() if isinstance(v, str)} if isinstance(raw, dict) else {}
+
+
+def _write_state(ddir: Path, state: dict[str, str]) -> None:
+    if _read_state(ddir) == state:
+        return
+    try:
+        ddir.mkdir(parents=True, exist_ok=True)
+        tmp = ddir / (STATE_FILE + ".tmp")
+        tmp.write_text(json.dumps(state), encoding="utf-8")
+        tmp.replace(ddir / STATE_FILE)
+    except OSError as e:
+        log.warning("run-due: cannot write %s (%s)", STATE_FILE, type(e).__name__)
+
+
+def remember_target(ddir: Path, cfg: Config) -> None:
+    """After a run that read the config: remember chat id + language, reset the notice."""
+    _write_state(ddir, {"chat_id": cfg.telegram.chat_id or "", "lang": cfg.report.language,
+                        "notified": ""})  # fmt: skip
+
+
+def report_start_failure(
+    kind: str,
+    *,
+    data_dir: Path | None = None,
+    notifier_factory: Callable[[], Notifier | None] = lambda: None,
+) -> None:
+    """``run-due`` could not even start (``kind``: ``config`` = config file unreadable, else
+    the exception type). Logs to ``<data_dir>/logs/worklens.log`` — the scheduler discards
+    stderr — and, once per kind until a run succeeds, sends a content-free Telegram notice
+    when a bot token (env/keyring) and a remembered chat id are available."""
+    ddir = Path(data_dir) if data_dir is not None else config_mod.data_dir()
+    scope = _LogScope(ddir / "logs" / "worklens.log")
+    try:
+        what = "the config file could not be read" if kind == "config" else f"{kind} error"
+        log.error("run-due: cannot start: %s; run `worklens doctor`", what)
+        state = _read_state(ddir)
+        chat = state.get("chat_id", "")
+        if not chat or state.get("notified") == kind:
+            return
+        lang: Lang = "en" if state.get("lang") == "en" else "vi"
+        msg = _MSG[lang]
+        label = msg["what.config"] if kind == "config" else msg["what.other"].format(kind=kind)
+        try:
+            notifier = notifier_factory()
+        except Exception as e:
+            log.error("run-due: telegram client unavailable (%s)", type(e).__name__)
+            return
+        if notifier is None:
+            log.warning("start-failure notice not sent: %s", NOT_CONFIGURED)
+            return
+        try:
+            notifier.send_message(chat, msg["start_failed"].format(what=label))
+        except (NotifyError, OSError) as e:
+            log.warning("notice not sent: %s", safe_error_text(f"{type(e).__name__}: {e}"))
+            return
+        _write_state(ddir, {**state, "notified": kind})
     finally:
         scope.close()
 

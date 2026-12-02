@@ -15,7 +15,7 @@ Everything lives under your user account:
 | What | Where (Linux) | Where (Windows) |
 |---|---|---|
 | Config | `~/.config/worklens/config.toml` | `%LOCALAPPDATA%\worklens\worklens\config.toml` |
-| Data directory (`data_dir`): index database `worklens.db`, logs `logs/worklens.log`, `run.lock` | `~/.local/share/worklens` | `%LOCALAPPDATA%\worklens\worklens` |
+| Data directory (`data_dir`): index database `worklens.db`, logs `logs/worklens.log`, `run.lock`, `run-due-state.json` (Telegram chat id and report language, used to notify you when a scheduled run cannot read the config) | `~/.local/share/worklens` | `%LOCALAPPDATA%\worklens\worklens` |
 | Generated PDFs | `~/Documents/WorkLens` (or `report.output_dir`) | `Documents\WorkLens` (or `report.output_dir`) |
 
 Paths follow `platformdirs`. You can relocate them with the `WORKLENS_CONFIG_DIR` and `WORKLENS_DATA_DIR` environment variables.

@@ -19,7 +19,9 @@ If the machine was off or asleep at the scheduled time, the next hourly run (or 
 worklens schedule run weekly --from 2026-10-05 --to 2026-10-11
 ```
 
-Periods with no activity do not call the LLM; you get a short "no activity" message unless `notify.send_empty = false`. Failed Telegram deliveries are marked `send_failed` and retried by the next run. An error during a scheduled run sends a brief failure notice to Telegram (without sensitive data). A scheduled run never sends a blank PDF.
+Periods with no activity do not call the LLM; you get a short "no activity" message unless `notify.send_empty = false`. Failed Telegram deliveries are marked `send_failed` and retried by the next run. An error during a scheduled run sends a brief failure notice to Telegram (without sensitive data). If `run-due` cannot start at all (for example the config file cannot be read), the error goes to `logs/worklens.log` in the data directory and, when the bot token is in the keyring or `WORKLENS_TELEGRAM_TOKEN`, one short notice is sent to the chat remembered from the last successful run (`run-due-state.json` in the data directory). A scheduled run never sends a blank PDF.
+
+A delivered period is never sent again, even after you change `time.timezone` (or travel with `timezone` unset) or run `worklens purge`: delivery records are kept by `purge`, matched by the period's local dates, and each schedule remembers the end of the last period it delivered.
 
 ## Commands
 

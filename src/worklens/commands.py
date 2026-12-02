@@ -680,6 +680,16 @@ def run_due_now(cfg: Config, conn: sqlite3.Connection) -> RunSummary:
     return run_due(cfg, conn, provider_factory=_provider, telegram_factory=_telegram)
 
 
+def run_due_start_failed(kind: str) -> None:
+    """Log (and, if possible, notify) a ``run-due`` that could not start. Never raises."""
+    from worklens.schedule.runner import report_start_failure
+
+    try:
+        report_start_failure(kind, notifier_factory=lambda: telegram_client(Config()))
+    except Exception:  # last resort: the CLI already printed the error to stderr
+        pass
+
+
 def run_item_json(item: RunItem, lang: Lang) -> dict[str, Any]:
     return {"schedule": item.schedule, **period_json(item.period, lang), "status": item.status}
 

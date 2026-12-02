@@ -457,12 +457,16 @@ def run_due_cmd(
     """Deliver all due scheduled reports (called hourly by the OS scheduler)."""
     if claude_config_dir:
         os.environ["CLAUDE_CONFIG_DIR"] = claude_config_dir
+    stage = "config"
     try:
         cfg = commands.load()
+        stage = "store"
         conn = commands.open_store()
+        stage = "run"
         summary = commands.run_due_now(cfg, conn)
     except Exception as e:  # scheduler contract: never a non-zero exit
         msg = str(e) if isinstance(e, CliError) else f"{type(e).__name__}: {e}"
+        commands.run_due_start_failed("config" if stage == "config" else type(e).__name__)
         if as_json:
             emit_json({"error": msg, "ran": [], "skipped": [], "failed": []})
         else:
