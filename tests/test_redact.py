@@ -418,3 +418,34 @@ def test_scrub_root_windows_and_backslash_name() -> None:
 
     assert scrub_root("C:\\code\\acme. x", "C:\\code\\acme", "a\\b") == "a\\b. x"
     assert scrub_root("C:\\code\\acme\\src\\m.py", "C:\\code\\acme", "acme") == "src\\m.py"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        (
+            'curl -H "Cookie: sessionid=abc123; csrftoken=xyz789" https://x.io',
+            'curl -H "Cookie: [REDACTED]" https://x.io',
+        ),
+        ("Set-Cookie: sid=31d4d96e407aad42; Path=/; HttpOnly", "Set-Cookie: [REDACTED]"),
+        ('{"cookie": "session=s3cr3t"}', '{"cookie": "[REDACTED]"}'),
+        ("curl --cookie 'sid=abc; theme=dark' x", "curl --cookie '[REDACTED]' x"),
+        ("curl --cookie=sid=abc x", "curl --cookie=[REDACTED] x"),
+    ],
+)
+def test_cookie_headers_redacted(text: str, expected: str) -> None:
+    out = redact_text(text)
+    assert out == expected
+    assert redact_text(out) == out
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Cookie consent banner fixed",
+        "the Set-Cookie header sets cookies",
+        "read cookies from document.cookie in the browser",
+    ],
+)
+def test_cookie_prose_untouched(text: str) -> None:
+    assert redact_text(text) == text

@@ -5,7 +5,7 @@ Pure module (no I/O). Order of operations:
 1. user ``extra_patterns``
 2. PEM private-key blocks, then well-known token shapes (Anthropic/OpenAI, GitHub,
    AWS, Slack, JWT, Telegram, ...)
-3. ``scheme://user:pass@`` credentials, ``Authorization:`` headers,
+3. ``scheme://user:pass@`` credentials, ``Authorization:`` / ``Cookie:`` headers,
    ``key=value`` / ``"key": "value"`` / ``--password value`` assignments
 4. high-entropy tokens (Shannon >= 4.0 on runs of >= 32 chars)
 5. optional e-mail addresses
@@ -80,6 +80,19 @@ _AUTH_HEADER = re.compile(
     r"(?:(?P<scheme>Bearer|Basic|Token|Bot|Digest)\s++)?"
     r"(?P<val>\[REDACTED\]|[^\s\"'\\,;]++)",
     re.IGNORECASE,
+)
+
+# Cookie / Set-Cookie header values (session ids): the whole value up to the closing quote
+# or end of line. The header name must be followed by ':' (prose like "Cookie consent" or
+# "the Set-Cookie header" is left alone).
+_COOKIE_HEADER = re.compile(
+    r"(?P<head>(?<![\w-])(?:Set-)?Cookie\\?[\"']?\s*+:\s*+\\?[\"']?)(?P<val>[^\r\n\"'\\]++)",
+    re.IGNORECASE,
+)
+# curl --cookie VALUE / --cookie=VALUE (quoted or bare)
+_COOKIE_FLAG = re.compile(
+    r"(?P<head>(?<![\w-])--cookie(?:\s++|=))"
+    r"(?P<val>\"[^\"\r\n]*+\"|'[^'\r\n]*+'|[^\s\"']++)"
 )
 
 # A bare "Bearer <credential>" (no Authorization: prefix). The value must not be a plain
@@ -211,6 +224,13 @@ def _sub_mysql(m: re.Match[str]) -> str:
 def _sub_auth(m: re.Match[str]) -> str:
     scheme = m.group("scheme")
     return m.group("head") + (scheme + " " if scheme else "") + REDACTED
+
+
+def _sub_cookie_flag(m: re.Match[str]) -> str:
+    val = m.group("val")
+    if len(val) >= 2 and val[0] in "\"'" and val[-1] == val[0]:
+        return m.group("head") + val[0] + REDACTED + val[0]
+    return m.group("head") + REDACTED
 
 
 def _sub_bearer(m: re.Match[str]) -> str:
@@ -382,6 +402,8 @@ def redact_text(
         text = rx.sub(REDACTED, text)
     text = _URL_CREDS.sub(_sub_url_creds, text)
     text = _AUTH_HEADER.sub(_sub_auth, text)
+    text = _COOKIE_HEADER.sub(lambda m: m.group("head") + REDACTED, text)
+    text = _COOKIE_FLAG.sub(_sub_cookie_flag, text)
     text = _BEARER.sub(_sub_bearer, text)
     text = _USER_PASS_FLAG.sub(_sub_head_pw, text)
     text = _SSHPASS.sub(_sub_head_pw, text)
