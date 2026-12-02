@@ -143,11 +143,16 @@ class Config(BaseModel):
 
 
 def config_path() -> Path:
-    return Path(platformdirs.user_config_dir("worklens")) / "config.toml"
+    """``$WORKLENS_CONFIG_DIR/config.toml`` when set, else the platform config dir."""
+    override = os.environ.get("WORKLENS_CONFIG_DIR")
+    base = Path(override) if override else Path(platformdirs.user_config_dir("worklens"))
+    return base / "config.toml"
 
 
 def data_dir() -> Path:
-    return Path(platformdirs.user_data_dir("worklens"))
+    """``$WORKLENS_DATA_DIR`` when set, else the platform data dir (DB, logs, run lock)."""
+    override = os.environ.get("WORKLENS_DATA_DIR")
+    return Path(override) if override else Path(platformdirs.user_data_dir("worklens"))
 
 
 def default_output_dir(cfg: Config) -> Path:

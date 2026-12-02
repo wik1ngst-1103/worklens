@@ -611,3 +611,21 @@ def test_live_claude_cli(monkeypatch: pytest.MonkeyPatch) -> None:
         "You are a terse assistant.", 'Reply with exactly this JSON and nothing else: {"ok":1}'
     )
     assert "ok" in out
+
+
+def test_fake_llm_env_returns_deterministic_provider(monkeypatch: pytest.MonkeyPatch) -> None:
+    from worklens.digest.schema import PeriodSummary, ProjectDigest
+
+    monkeypatch.setenv("WORKLENS_FAKE_LLM", "1")
+    cfg = Config()
+    cfg.llm.provider = "openai_compat"  # no consent: the fake bypasses provider selection
+    p = get_provider(cfg)
+    assert p.name == "fake"
+    sid = "11111111-1111-4111-8111-111111111111"
+    d = ProjectDigest.model_validate_json(p.complete("digest", f"session {sid}"))
+    assert d.features and d.features[0].evidence == [sid]
+    s = PeriodSummary.model_validate_json(p.complete("executive_summary schema", "x"))
+    assert s.executive_summary
+    monkeypatch.delenv("WORKLENS_FAKE_LLM")
+    with pytest.raises(ConsentRequired):
+        get_provider(cfg)

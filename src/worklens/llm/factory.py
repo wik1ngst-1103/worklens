@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime
 
 from worklens.config import Config, Consent, consent_valid
@@ -29,7 +30,14 @@ def record_consent(cfg: Config) -> Config:
 
 
 def get_provider(cfg: Config) -> LLMProvider:
-    """Build the configured provider; external ones require matching consent."""
+    """Build the configured provider; external ones require matching consent.
+
+    ``WORKLENS_FAKE_LLM=1`` returns the deterministic offline fake (tests only).
+    """
+    if os.environ.get("WORKLENS_FAKE_LLM") == "1":
+        from worklens.llm._fake import FakeLLM
+
+        return FakeLLM()
     provider, base_url = consent_target(cfg)
     if provider == "claude_cli":
         return ClaudeCliProvider(cfg)

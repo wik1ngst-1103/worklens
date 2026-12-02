@@ -231,3 +231,14 @@ def test_roundtrip_anthropic_consent_without_base_url(tmp_path: Path) -> None:
     loaded = load_config(path)
     assert loaded == cfg
     assert consent_valid(loaded)
+
+
+def test_env_dir_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("WORKLENS_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setenv("WORKLENS_DATA_DIR", str(tmp_path / "data"))
+    assert config_path() == tmp_path / "cfg" / "config.toml"
+    assert data_dir() == tmp_path / "data"
+    monkeypatch.setenv("WORKLENS_CONFIG_DIR", "")
+    monkeypatch.delenv("WORKLENS_DATA_DIR")
+    assert config_path().name == "config.toml" and config_path().parent != tmp_path / "cfg"
+    assert data_dir() != tmp_path / "data"
