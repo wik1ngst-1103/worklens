@@ -901,3 +901,12 @@ def test_watermark_keeps_advancing_after_westward_tz_change(
     run(datetime(2026, 12, 1, 9, 0, tzinfo=berlin))
     key = "schedule_delivered_through_date:weekly:week"
     assert repo.get_meta(conn, key) == "2026-11-30"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX file modes")
+def test_run_due_state_file_is_private(tmp_path: Path, conn: sqlite3.Connection) -> None:
+    run = Runner(tmp_path, conn, make_cfg(tmp_path, created=L(11, 1)))
+    run(L(11, 17, 9))
+    state = tmp_path / "data" / "run-due-state.json"
+    assert json.loads(state.read_text())["chat_id"] == "42"
+    assert state.stat().st_mode & 0o777 == 0o600

@@ -364,6 +364,8 @@ def _write_state(ddir: Path, state: dict[str, str]) -> None:
         ddir.mkdir(parents=True, exist_ok=True)
         tmp = ddir / (STATE_FILE + ".tmp")
         tmp.write_text(json.dumps(state), encoding="utf-8")
+        if os.name != "nt":  # holds the chat id: private, like the config file
+            tmp.chmod(0o600)
         tmp.replace(ddir / STATE_FILE)
     except OSError as e:
         log.warning("run-due: cannot write %s (%s)", STATE_FILE, type(e).__name__)
