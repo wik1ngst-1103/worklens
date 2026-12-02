@@ -316,6 +316,75 @@ def run_due(
         scope.close()
 
 
+def report_caption(data: ReportData) -> str:
+    """Telegram caption: title + period, totals, first sentence of the summary (redacted)."""
+    lang = data.lang
+    lines = [
+        f"{t('title', lang)} · {data.period.label(lang)}",
+        _MSG[lang]["totals"].format(
+            p=data.totals.projects, s=data.totals.sessions, h=fmt_hours(data.totals.hours, lang)
+        ),
+    ]
+    if data.summary is not None and data.summary.executive_summary.strip():
+        lines.append(_first_sentence(data.summary.executive_summary))
+    text = redact_text(
+        "\n".join(lines),
+        extra_patterns=data.redact.extra_patterns,
+        redact_emails=data.redact.redact_emails,
+    )
+    return text if len(text) <= CAPTION_LIMIT else text[: CAPTION_LIMIT - 1] + "…"
+
+
+def run_schedule_period(
+    cfg: Config,
+    conn: sqlite3.Connection,
+    sched: ScheduleConfig,
+    period: Period,
+    *,
+    now: datetime | None = None,
+    provider_factory: ProviderFactory = get_provider,
+    telegram_factory: TelegramFactory = default_telegram_factory,
+    ingest: Ingest = ingest_incremental,
+    data_dir: Path | None = None,
+) -> RunItem:
+    """``schedule run NAME``: build and send ``sched``'s report for ``period`` right now.
+
+    Recorded like a scheduled run (kind ``scheduled``, keyed by schedule and period); an
+    existing row for the same period is updated and the report is re-sent even if it was
+    delivered before. Runs under the ``run-due`` lock; returns status ``skipped`` when
+    another run holds it. A failure notice is sent like in ``run-due``.
+    """
+    ddir = Path(data_dir) if data_dir is not None else config_mod.data_dir()
+    scope = _LogScope(ddir / "logs" / "worklens.log")
+    try:
+        with lock.acquire(ddir / "run.lock") as held:
+            if not held:
+                return RunItem(sched.name, period, "skipped")
+            moment = now or datetime.now(UTC)
+            r = _Run(cfg, conn, moment, provider_factory, telegram_factory)
+            r.tz = period.start.tzinfo if isinstance(period.start.tzinfo, ZoneInfo) else r.tz
+            r.notifier = r._make_notifier()
+            try:
+                ingest(conn, cfg)
+            except Exception as e:
+                log.error("schedule run: ingest failed (%s); using stored data", type(e).__name__)
+            failed: list[tuple[Period, BaseException]] = []
+            existing = repo.get_report_row(conn, sched.name, period.start, period.end)
+            r._process(sched, period, existing, failed)
+            if failed:
+                r._notice(
+                    _MSG[r.lang]["failed"].format(
+                        name=sched.name,
+                        labels=period.label(r.lang),
+                        reason=_reason(failed[0][1], cfg, r.lang),
+                    )
+                )
+            items = r.summary.ran + r.summary.failed
+            return items[-1] if items else RunItem(sched.name, period, "failed")
+    finally:
+        scope.close()
+
+
 class _Run:
     def __init__(
         self,
@@ -608,21 +677,7 @@ class _Run:
         return success
 
     def _caption(self, data: ReportData) -> str:
-        lang = data.lang
-        lines = [
-            f"{t('title', lang)} · {data.period.label(lang)}",
-            _MSG[lang]["totals"].format(
-                p=data.totals.projects, s=data.totals.sessions, h=fmt_hours(data.totals.hours, lang)
-            ),
-        ]
-        if data.summary is not None and data.summary.executive_summary.strip():
-            lines.append(_first_sentence(data.summary.executive_summary))
-        text = redact_text(
-            "\n".join(lines),
-            extra_patterns=data.redact.extra_patterns,
-            redact_emails=data.redact.redact_emails,
-        )
-        return text if len(text) <= CAPTION_LIMIT else text[: CAPTION_LIMIT - 1] + "…"
+        return report_caption(data)
 
     def _notice(self, text: str) -> None:
         if self.notifier is None:

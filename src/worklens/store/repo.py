@@ -495,6 +495,15 @@ def reports_with_status(
     return [_report(r) for r in rows]
 
 
+def last_report(conn: sqlite3.Connection, schedule_name: str) -> ReportRow | None:
+    """The report row of ``schedule_name`` with the latest period (None if never run)."""
+    r = conn.execute(
+        "SELECT * FROM reports WHERE schedule_name = ? ORDER BY period_end DESC, id DESC LIMIT 1",
+        (schedule_name,),
+    ).fetchone()
+    return None if r is None else _report(r)
+
+
 def update_report_status(
     conn: sqlite3.Connection,
     report_id: int,

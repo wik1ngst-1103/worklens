@@ -62,3 +62,15 @@ def set_secret(name: SecretName, value: str, cfg: Config) -> Literal["keyring", 
     except Exception:
         _set_file_value(name, value, cfg)
         return "file"
+
+
+def secret_source(name: SecretName, cfg: Config) -> Literal["env", "keyring", "file"] | None:
+    """Where ``get_secret`` would find ``name`` (None = not set). Never returns the value."""
+    if os.environ.get(_ENV[name]):
+        return "env"
+    try:
+        if keyring.get_password(_SERVICE, name):
+            return "keyring"
+    except Exception:
+        pass
+    return "file" if _file_value(name, cfg) else None
