@@ -37,6 +37,12 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/worklens"]
+# bundled report fonts (OFL) must ship in every wheel, even if an ignore rule matched them
+artifacts = [
+  "src/worklens/report/fonts/*.ttf",
+  "src/worklens/report/fonts/OFL.txt",
+  "src/worklens/report/fonts/SOURCE.md",
+]
 
 [tool.ruff]
 line-length = 100
@@ -48,6 +54,14 @@ select = ["E", "F", "I", "UP", "B"]
 [tool.mypy]
 strict = true
 files = ["src"]
+
+[[tool.mypy.overrides]]
+module = ["reportlab", "reportlab.*"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
+module = ["worklens.report.pdf"]
+disallow_subclassing_any = false
 
 [tool.pytest.ini_options]
 addopts = "-m 'not live'"
