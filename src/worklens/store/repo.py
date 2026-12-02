@@ -425,6 +425,8 @@ class ReportRow:
     error: str | None
     created_at: datetime
     sent_at: datetime | None
+    local_start: str | None = None
+    local_end: str | None = None
 
 
 def _report(r: sqlite3.Row) -> ReportRow:
@@ -440,6 +442,8 @@ def _report(r: sqlite3.Row) -> ReportRow:
         error=r["error"],
         created_at=_load(r["created_at"]),
         sent_at=None if r["sent_at"] is None else _load(r["sent_at"]),
+        local_start=r["local_start"],
+        local_end=r["local_end"],
     )
 
 
@@ -454,11 +458,16 @@ def record_report(
     pdf_path: str | None,
     status: str,
     error: str | None = None,
+    local_dates: tuple[str, str] | None = None,
 ) -> int:
+    """Insert a report row. ``local_dates`` = the period's local (first day, end day) ISO
+    dates (end exclusive), used to match scheduled periods across time-zone changes."""
+    ls, le = local_dates if local_dates is not None else (None, None)
     with _tx(conn):
         cur = conn.execute(
             "INSERT INTO reports(schedule_name, kind, period_start, period_end, projects_json, "
-            "pdf_path, status, error, created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+            "pdf_path, status, error, created_at, local_start, local_end) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?)",
             (
                 schedule_name,
                 kind,
@@ -469,6 +478,8 @@ def record_report(
                 status,
                 error,
                 _ts(_now()),
+                ls,
+                le,
             ),
         )
     assert cur.lastrowid is not None
@@ -481,6 +492,18 @@ def get_report_row(
     r = conn.execute(
         "SELECT * FROM reports WHERE schedule_name = ? AND period_start = ? AND period_end = ?",
         (schedule_name, _ts(period_start), _ts(period_end)),
+    ).fetchone()
+    return None if r is None else _report(r)
+
+
+def get_report_row_by_local_dates(
+    conn: sqlite3.Connection, schedule_name: str, local_start: str, local_end: str
+) -> ReportRow | None:
+    """The newest report row of ``schedule_name`` recorded for these local period dates."""
+    r = conn.execute(
+        "SELECT * FROM reports WHERE schedule_name = ? AND local_start = ? AND local_end = ? "
+        "ORDER BY id DESC LIMIT 1",
+        (schedule_name, local_start, local_end),
     ).fetchone()
     return None if r is None else _report(r)
 
@@ -541,6 +564,11 @@ def earliest_ingested(conn: sqlite3.Connection) -> datetime | None:
 
 
 def purge_before(conn: sqlite3.Connection, dt: datetime) -> int:
+    """Delete indexed data that ended before ``dt``.
+
+    Scheduled report rows are kept: they hold no session content and are the delivery
+    ledger that stops ``run-due`` from re-sending periods it already delivered.
+    """
     cut = _ts(dt)
     total = 0
     with _tx(conn):
@@ -550,7 +578,9 @@ def purge_before(conn: sqlite3.Connection, dt: datetime) -> int:
             ("activity_segments", '"end"'),
             ("sessions", '"end"'),
             ("digests", "period_end"),
-            ("reports", "period_end"),
         ):
             total += conn.execute(f"DELETE FROM {table} WHERE {col} < ?", (cut,)).rowcount
+        total += conn.execute(
+            "DELETE FROM reports WHERE period_end < ? AND schedule_name IS NULL", (cut,)
+        ).rowcount
     return total

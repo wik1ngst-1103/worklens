@@ -375,3 +375,42 @@ def test_zero_length_chunk_at_period_start_included(conn: sqlite3.Connection) ->
     assert [s.id for s in repo.sessions_in(conn, D(2), D(3), None)] == ["s1"]
     assert repo.briefs_in(conn, D(1), D(2), None) == []  # end is exclusive
     assert repo.sessions_in(conn, D(1), D(2), None) == []
+
+
+def test_purge_keeps_scheduled_report_rows(conn) -> None:
+    kw = dict(kind="scheduled", projects=None, pdf_path=None, status="sent")
+    repo.record_report(conn, schedule_name="w", period_start=D(1), period_end=D(8), **kw)
+    repo.purge_before(conn, D(20))
+    row = repo.get_report_row(conn, "w", D(1), D(8))
+    assert row is not None and row.status == "sent"
+
+
+def test_report_row_by_local_dates(conn) -> None:
+    rid = repo.record_report(
+        conn, schedule_name="w", kind="scheduled", period_start=D(1), period_end=D(8),
+        projects=None, pdf_path=None, status="sent", local_dates=("2026-01-01", "2026-01-08"),
+    )  # fmt: skip
+    row = repo.get_report_row_by_local_dates(conn, "w", "2026-01-01", "2026-01-08")
+    assert row is not None and row.id == rid and row.local_start == "2026-01-01"
+    assert repo.get_report_row_by_local_dates(conn, "w", "2026-01-02", "2026-01-08") is None
+
+
+def test_v2_db_with_reports_upgrades(tmp_path: Path) -> None:
+    from worklens.store.db import _split
+
+    p = tmp_path / "old2.db"
+    raw = sqlite3.connect(p)
+    for script in MIGRATIONS[:2]:
+        for stmt in _split(script):
+            raw.execute(stmt)
+    raw.execute(
+        "INSERT INTO reports(schedule_name, kind, period_start, period_end, status, created_at) "
+        "VALUES ('w','scheduled','a','b','sent','c')"
+    )
+    raw.execute("PRAGMA user_version = 2")
+    raw.commit()
+    raw.close()
+    c = connect(p)
+    r = c.execute("SELECT local_start, local_end FROM reports").fetchone()
+    assert tuple(r) == (None, None)
+    c.close()

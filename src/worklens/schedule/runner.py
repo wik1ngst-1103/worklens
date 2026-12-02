@@ -49,6 +49,10 @@ LOG_MAX_BYTES = 1024 * 1024
 LOG_BACKUPS = 5
 SKIP_KEY = "schedule_skipped_until:{name}"
 ANCHOR_KEY = "schedule_anchor:{name}"
+# max UTC end of a completed period this schedule delivered (sent/empty_sent): any period
+# ending at or before it is never re-sent, even if its report row no longer matches (time
+# zone changed so the UTC bounds moved, row removed)
+DELIVERED_KEY = "schedule_delivered_through:{name}:{period}"
 ERROR_KEY = "run_error:{scope}"  # last notified run-level error kind; "" once a run succeeds
 GLOBAL_SCOPE = "*"
 NOT_CONFIGURED = "telegram not configured"
@@ -369,7 +373,7 @@ def run_schedule_period(
             except Exception as e:
                 log.error("schedule run: ingest failed (%s); using stored data", type(e).__name__)
             failed: list[tuple[Period, BaseException]] = []
-            existing = repo.get_report_row(conn, sched.name, period.start, period.end)
+            existing = r._find_row(sched, period)
             r._process(sched, period, existing, failed)
             if failed:
                 r._notice(
@@ -485,11 +489,15 @@ class _Run:
         # b. due periods, oldest first
         mark = self._skip_mark(sched)
 
+        delivered = self._delivered_through(sched)
+
         def handled(p: Period) -> bool:
             if mark is not None and p.end <= mark:
                 return True
-            row = repo.get_report_row(self.conn, sched.name, p.start, p.end)
-            return row is not None and row.status in _DONE
+            row = self._find_row(sched, p)
+            if row is not None:
+                return row.status in _DONE  # an undelivered row (failed...) is retried
+            return delivered is not None and p.end <= delivered
 
         anchored = sched.model_copy(update={"created_at": self._anchor(sched)})
         run, skipped = due_periods(anchored, self.now, self.tz, handled, self.cfg.catch_up_max)
@@ -504,8 +512,7 @@ class _Run:
                             sched.name, _dates(p))  # fmt: skip
                 self.summary.skipped.append(RunItem(sched.name, p, "skipped"))
         for p in run:
-            existing = repo.get_report_row(self.conn, sched.name, p.start, p.end)
-            self._process(sched, p, existing, newly_failed)
+            self._process(sched, p, self._find_row(sched, p), newly_failed)
 
         # c. notices: one per kind per schedule
         if newly_failed:
@@ -556,11 +563,39 @@ class _Run:
             return created
         return stored
 
+    def _local_dates(self, p: Period) -> tuple[str, str]:
+        return (
+            p.start.astimezone(self.tz).date().isoformat(),
+            p.end.astimezone(self.tz).date().isoformat(),
+        )
+
+    def _find_row(self, sched: ScheduleConfig, p: Period) -> repo.ReportRow | None:
+        """The report row of ``p``: by exact UTC bounds, else by its local dates (the time
+        zone may have changed since it was recorded)."""
+        row = repo.get_report_row(self.conn, sched.name, p.start, p.end)
+        if row is None:
+            row = repo.get_report_row_by_local_dates(self.conn, sched.name, *self._local_dates(p))
+        return row
+
+    def _delivered_through(self, sched: ScheduleConfig) -> datetime | None:
+        key = DELIVERED_KEY.format(name=sched.name, period=sched.period)
+        return _parse_dt(repo.get_meta(self.conn, key))
+
+    def _mark_delivered(self, sched: ScheduleConfig, period: Period) -> None:
+        if period.end > self.now:  # an in-progress period (``schedule run``) is not done
+            return
+        current = self._delivered_through(sched)
+        if current is None or period.end > current:
+            key = DELIVERED_KEY.format(name=sched.name, period=sched.period)
+            repo.set_meta(self.conn, key, period.end.astimezone(UTC).isoformat())
+
     def _skip_mark(self, sched: ScheduleConfig) -> datetime | None:
         return _parse_dt(repo.get_meta(self.conn, SKIP_KEY.format(name=sched.name)))
 
     def _record(self, sched: ScheduleConfig, period: Period, status: str) -> None:
         item = RunItem(sched.name, period, status)
+        if status in ("sent", "empty_sent") and period.kind == sched.period:
+            self._mark_delivered(sched, period)
         (self.summary.failed if status == "failed" else self.summary.ran).append(item)
         log.info("schedule %s: period %s -> %s", sched.name, _dates(period), status)
 
@@ -600,6 +635,7 @@ class _Run:
                 projects=sched.projects or None,
                 pdf_path=None,
                 status="generated",
+                local_dates=self._local_dates(period),
             )
             previous: str | None = None
         else:

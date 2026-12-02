@@ -59,7 +59,15 @@ _V2 = """
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 """
 
-MIGRATIONS: list[str] = [_V1, _V2]
+# local (wall-clock) dates of a scheduled report's period, as computed when it was recorded:
+# lets run-due recognise a delivered period after the time zone changed (UTC bounds move)
+_V3 = """
+ALTER TABLE reports ADD COLUMN local_start TEXT;
+ALTER TABLE reports ADD COLUMN local_end TEXT;
+CREATE INDEX idx_reports_schedule_local ON reports(schedule_name, local_start, local_end);
+"""
+
+MIGRATIONS: list[str] = [_V1, _V2, _V3]
 
 
 def _check_fts5(conn: sqlite3.Connection) -> None:

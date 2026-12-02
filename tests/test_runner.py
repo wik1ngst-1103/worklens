@@ -753,3 +753,70 @@ def test_activity_only_in_denied_project_counts_as_empty(
     run(L(11, 23, 9))
     assert status_of(conn, week(11, 16)) == "empty_sent"
     assert run.provider.calls == []
+
+
+# --- final review #1: no re-sends after a timezone change or a purge ---------------------
+
+
+def _weekly_runs(run: Runner, first: datetime, last: datetime) -> None:
+    t = first
+    while t <= last:
+        run(t)
+        t += timedelta(days=7)
+
+
+def test_timezone_change_does_not_resend_delivered_periods(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    for d in (2, 9, 16):
+        add_session(conn, A, L(11, d, 9))
+    cfg = make_cfg(tmp_path, created=L(9, 1))
+    run = Runner(tmp_path, conn, cfg)
+    _weekly_runs(run, L(9, 7, 9), L(11, 23, 9))
+    delivered = run.telegram.calls
+    assert delivered > 0
+    cfg.time.timezone = "Europe/Berlin"  # the laptop travelled
+    run(datetime(2026, 11, 24, 9, 0, tzinfo=UTC))
+    assert run.telegram.calls == delivered
+
+
+def test_timezone_change_east_does_not_resend(tmp_path: Path, conn: sqlite3.Connection) -> None:
+    cfg = make_cfg(tmp_path, created=L(9, 1), period="day", at="06:00")
+    cfg.time.timezone = "Europe/Berlin"
+    run = Runner(tmp_path, conn, cfg)
+    t = datetime(2026, 11, 10, 7, 0, tzinfo=UTC)
+    run(t)  # catch-up (capped) + skip notice
+    for i in range(1, 6):
+        run(t + timedelta(days=i))
+    delivered = run.telegram.calls
+    cfg.time.timezone = "Pacific/Auckland"
+    run(t + timedelta(days=5, hours=1))
+    assert run.telegram.calls == delivered
+
+
+def test_purge_does_not_resend_delivered_periods(tmp_path: Path, conn: sqlite3.Connection) -> None:
+    for d in (2, 9, 16):
+        add_session(conn, A, L(11, d, 9))
+    run = Runner(tmp_path, conn, make_cfg(tmp_path, created=L(9, 1)))
+    _weekly_runs(run, L(9, 7, 9), L(11, 23, 9))
+    delivered = run.telegram.calls
+    repo.purge_before(conn, datetime(2026, 11, 1, tzinfo=UTC))
+    run(L(11, 23, 10))
+    run(L(11, 30, 9))  # the next week is still delivered as usual
+    assert run.telegram.calls == delivered + 1
+
+
+def test_failed_period_still_retried_with_watermark(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    add_session(conn, A, L(11, 9, 9))
+    add_session(conn, A, L(11, 16, 9))
+    run = Runner(tmp_path, conn, make_cfg(tmp_path, created=L(11, 9)))
+    real = run.provider
+    run.provider_factory = lambda _c: (_ for _ in ()).throw(LLMError("boom"))
+    run(L(11, 16, 9))
+    assert status_of(conn, week(11, 9)) == "failed"
+    run.provider_factory = lambda _c: real
+    run(L(11, 23, 9))
+    assert status_of(conn, week(11, 9)) == "sent"
+    assert status_of(conn, week(11, 16)) == "sent"
