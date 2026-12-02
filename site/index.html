@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WorkLens: Claude Code work reports on Telegram</title>
+<meta name="description" content="WorkLens is an open-source CLI for Ubuntu and Windows that turns your Claude Code session history into a PDF work report and sends it to your private Telegram chat every week. Local index, redaction, MIT licensed.">
+<meta name="theme-color" content="#f7f9fc">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="styles.css">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="WorkLens">
+<meta property="og:title" content="WorkLens: Claude Code work reports on Telegram">
+<meta property="og:description" content="Turn your Claude Code session history into a PDF work report, delivered to your private Telegram chat every week. Open source, local first.">
+<meta property="og:image" content="https://OWNER.github.io/worklens/assets/og-image.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="vi_VN">
+<meta name="twitter:card" content="summary_large_image">
+<script>
+  (function () {
+    var d = document.documentElement, lang = null;
+    d.classList.add("js");
+    try { lang = localStorage.getItem("worklens-lang"); } catch (e) {}
+    if (lang !== "en" && lang !== "vi") {
+      lang = /^vi\b/i.test(navigator.language || "") ? "vi" : "en";
+    }
+    d.lang = lang;
+  })();
+</script>
+<script src="main.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main"><span data-lang="en">Skip to content</span><span data-lang="vi">Chuyển đến nội dung</span></a>
+
+<header class="mast">
+  <div class="container mast__row">
+    <nav class="mast__links" aria-label="Sections">
+      <a href="#report"><span data-lang="en">Report</span><span data-lang="vi">Báo cáo</span></a>
+      <a href="#privacy"><span data-lang="en">Privacy</span><span data-lang="vi">Riêng tư</span></a>
+      <a href="#install"><span data-lang="en">Install</span><span data-lang="vi">Cài đặt</span></a>
+    </nav>
+    <a class="wordmark" href="#top" aria-label="WorkLens">
+      <svg class="wordmark__mark" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><rect x="1" y="1" width="30" height="30" rx="7" class="mark-bg"/><rect x="8" y="9" width="16" height="3" rx="1.5" class="mark-row"/><rect x="8" y="15" width="11" height="3" rx="1.5" class="mark-row"/><rect x="8" y="21" width="14" height="3" rx="1.5" class="mark-row"/></svg>
+      <span>WorkLens</span>
+    </a>
+    <div class="mast__tools">
+      <div class="lang" id="lang-toggle" role="group" aria-label="Language / Ngôn ngữ">
+        <button type="button" class="lang__btn" data-set-lang="en" aria-pressed="true">English</button>
+        <button type="button" class="lang__btn" data-set-lang="vi" aria-pressed="false">Tiếng Việt</button>
+      </div>
+      <a class="mast__gh" href="https://github.com/OWNER/worklens">GitHub</a>
+    </div>
+  </div>
+</header>
+
+<main id="main">
+  <section class="hero" id="top" aria-labelledby="hero-title">
+    <canvas class="hero__field" aria-hidden="true"></canvas>
+    <div class="container hero__inner">
+      <h1 id="hero-title">
+        <span data-lang="en">Claude Code work reports, sent to Telegram every week</span>
+        <span data-lang="vi">Báo cáo công việc Claude Code tự động gửi Telegram mỗi tuần</span>
+      </h1>
+      <p class="lead hero__lead">
+        <span data-lang="en">A local CLI that turns your session history into a PDF report.</span>
+        <span data-lang="vi">Công cụ dòng lệnh chạy trên máy bạn, biến lịch sử phiên thành báo cáo PDF.</span>
+      </p>
+      <div class="hero__actions">
+        <a class="key key--primary" href="#install"><span data-lang="en">Install WorkLens</span><span data-lang="vi">Cài WorkLens</span></a>
+        <div class="cmd">
+          <code>uv tool install worklens</code>
+          <button type="button" class="cmd__copy" data-copy="uv tool install worklens"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button>
+        </div>
+      </div>
+      <p class="hero__terms">
+        <span data-lang="en">Ubuntu and Windows. Free and open source under MIT.</span>
+        <span data-lang="vi">Ubuntu và Windows. Miễn phí, mã nguồn mở theo giấy phép MIT.</span>
+      </p>
+    </div>
+  </section>
+
+  <section class="sec sec--report" id="report" aria-labelledby="report-title">
+    <div class="container">
+      <div class="head-split">
+        <h2 id="report-title"><span data-lang="en">From session log to a PDF you can forward</span><span data-lang="vi">Từ nhật ký phiên đến bản PDF để chuyển tiếp</span></h2>
+        <p class="lead"><span data-lang="en">The same week, before and after. Secrets and absolute paths are gone before anything leaves your machine.</span><span data-lang="vi">Cùng một tuần, trước và sau. Bí mật và đường dẫn tuyệt đối bị che trước khi bất cứ thứ gì rời máy.</span></p>
+      </div>
+      <div class="before-after">
+        <figure class="pane graphite">
+          <figcaption class="pane__bar"><span>~/.claude/projects/shop-api/7f3c.jsonl</span><span class="pane__note"><span data-lang="en">Before</span><span data-lang="vi">Trước</span></span></figcaption>
+<pre class="pane__code"><code>{"type":"user","timestamp":"2026-11-26T09:12:04Z",
+ "message":{"content":"Add the VNPay IPN webhook,
+  dedupe by idempotency key"}}
+{"type":"assistant","message":{"content":[
+ {"type":"tool_use","name":"Edit",
+  "input":{"file_path":"<span class="tok">[PATH]</span>/app/payments/ipn.py"}}]}}
+{"type":"assistant","message":{"content":[
+ {"type":"tool_use","name":"Bash",
+  "input":{"command":"pytest tests/test_ipn.py -q"}}]}}
+{"type":"user","message":{"content":"VNPAY_SECRET=<span class="tok">[REDACTED]</span>
+  use this for staging"}}</code></pre>
+          <p class="pane__run"><code>$ worklens report --period last-week --send</code></p>
+        </figure>
+        <figure class="pages">
+          <a class="pages__stack" href="assets/sample-report.pdf">
+            <img class="pages__back" src="assets/report-page2.webp" width="953" height="1348" alt="" loading="lazy" decoding="async">
+            <img class="pages__front" src="assets/report-page1.webp" width="953" height="1348" decoding="async" alt="Page 1 of a sample WorkLens report in Vietnamese: executive summary with 3 projects, 8 sessions and about 10.5 hours, a time-per-project bar chart, and a feature table for shop-api.">
+          </a>
+          <figcaption class="caption">
+            <span data-lang="en">After: page 1 of the <a href="assets/sample-report.pdf">sample report (PDF, 3 pages)</a>, generated from fake data.</span>
+            <span data-lang="vi">Sau: trang 1 của <a href="assets/sample-report.pdf">báo cáo mẫu (PDF, 3 trang)</a>, tạo từ dữ liệu giả.</span>
+          </figcaption>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec stage" id="scheduler" aria-labelledby="sched-title">
+    <div class="container">
+      <div class="head-split">
+        <h2 id="sched-title"><span data-lang="en">1. Scheduler</span><span data-lang="vi">1. Lịch tự động</span></h2>
+        <p class="lead"><span data-lang="en">A weekly report is on from the start. If your machine was off at 08:30 on Monday, the report goes out the next time it is on.</span><span data-lang="vi">Báo cáo tuần bật sẵn từ đầu. Nếu máy tắt lúc 08:30 thứ Hai, báo cáo sẽ được gửi ở lần bật máy kế tiếp.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table class="ledger">
+          <thead>
+            <tr>
+              <th scope="col"><span data-lang="en">Period</span><span data-lang="vi">Chu kỳ</span></th>
+              <th scope="col"><span data-lang="en">The report covers</span><span data-lang="vi">Báo cáo bao gồm</span></th>
+              <th scope="col"><span data-lang="en">Config</span><span data-lang="vi">Cấu hình</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><th scope="row"><span data-lang="en">Daily</span><span data-lang="vi">Ngày</span></th><td><span data-lang="en">The day that just ended</span><span data-lang="vi">Ngày vừa kết thúc</span></td><td><code>period = "day"</code></td></tr>
+            <tr class="is-default"><th scope="row"><span data-lang="en">Weekly, on by default</span><span data-lang="vi">Tuần, bật sẵn</span></th><td><span data-lang="en">Monday to Sunday, sent Monday 08:30</span><span data-lang="vi">Thứ Hai đến Chủ nhật, gửi 08:30 thứ Hai</span></td><td><code>period = "week"</code></td></tr>
+            <tr><th scope="row"><span data-lang="en">Monthly</span><span data-lang="vi">Tháng</span></th><td><span data-lang="en">The previous calendar month</span><span data-lang="vi">Tháng dương lịch vừa qua</span></td><td><code>period = "month"</code></td></tr>
+            <tr><th scope="row"><span data-lang="en">Yearly</span><span data-lang="vi">Năm</span></th><td><span data-lang="en">The previous year, from stored summaries</span><span data-lang="vi">Năm vừa qua, từ các bản tóm tắt đã lưu</span></td><td><code>period = "year"</code></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note"><span data-lang="en">Runs from a systemd user timer, a user crontab or Windows Task Scheduler. No root or administrator rights.</span><span data-lang="vi">Chạy bằng systemd timer người dùng, crontab người dùng hoặc Windows Task Scheduler. Không cần quyền root hay administrator.</span></p>
+    </div>
+  </section>
+
+  <section class="sec stage stage--report" id="layout" aria-labelledby="layout-title">
+    <div class="container rows-split">
+      <div class="rows-split__head">
+        <h2 id="layout-title"><span data-lang="en">2. Standard report</span><span data-lang="vi">2. Báo cáo chuẩn</span></h2>
+        <p class="lead"><span data-lang="en">One layout your company can read, in Vietnamese or English.</span><span data-lang="vi">Một bố cục công ty đọc được ngay, bằng tiếng Việt hoặc tiếng Anh.</span></p>
+      </div>
+      <ol class="rows">
+        <li><h3><span data-lang="en">Executive summary</span><span data-lang="vi">Tóm tắt điều hành</span></h3><p><span data-lang="en">Projects, sessions and estimated hours, then a short paragraph.</span><span data-lang="vi">Số dự án, số phiên, thời gian ước lượng và một đoạn tóm tắt.</span></p></li>
+        <li><h3><span data-lang="en">Time per project</span><span data-lang="vi">Phân bổ thời gian</span></h3><p><span data-lang="en">Active time from session activity, rounded to half an hour.</span><span data-lang="vi">Thời gian làm việc thực tính từ hoạt động phiên, làm tròn 0,5 giờ.</span></p></li>
+        <li><h3><span data-lang="en">Features and bug fixes</span><span data-lang="vi">Tính năng và sửa lỗi</span></h3><p><span data-lang="en">What was built, its status, and each bug with cause and fix.</span><span data-lang="vi">Việc đã làm, trạng thái, từng lỗi kèm nguyên nhân và cách sửa.</span></p></li>
+        <li><h3><span data-lang="en">Research and learning</span><span data-lang="vi">Tìm hiểu và nghiên cứu</span></h3><p><span data-lang="en">Only when the sessions show it. Nothing is made up.</span><span data-lang="vi">Chỉ có khi phiên làm việc thể hiện điều đó. Không bịa nội dung.</span></p></li>
+        <li><h3><span data-lang="en">Blockers and next steps</span><span data-lang="vi">Vướng mắc và kế hoạch</span></h3><p><span data-lang="en">What is stuck and what comes next period.</span><span data-lang="vi">Việc đang vướng và việc cho kỳ tới.</span></p></li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="sec stage" id="index" aria-labelledby="index-title">
+    <div class="container index-split">
+      <div class="index-split__text">
+        <h2 id="index-title"><span data-lang="en">3. Index and MCP</span><span data-lang="vi">3. Index và MCP</span></h2>
+        <p class="lead"><span data-lang="en">Every summary lands in a local search index. Query it from the terminal, or let another agent read it over a read-only MCP server.</span><span data-lang="vi">Mọi bản tóm tắt được lưu vào index tìm kiếm trên máy. Tra cứu từ terminal, hoặc để agent khác đọc qua MCP server chỉ đọc.</span></p>
+        <p class="note"><span data-lang="en">Old transcripts get cleaned up by Claude Code. The redacted summaries stay, so monthly and yearly reports still work.</span><span data-lang="vi">Claude Code tự xóa transcript cũ. Bản tóm tắt đã che vẫn còn, nên báo cáo tháng và năm vẫn chạy được.</span></p>
+      </div>
+      <div class="pane graphite term" role="group" aria-label="Terminal example">
+<pre class="pane__code"><code><span class="c"># search what you did</span>
+$ worklens search "vnpay webhook" --project shop-api
+
+<span class="c"># connect the read-only MCP server</span>
+$ claude mcp add worklens -- worklens mcp
+
+<span class="c"># tools exposed to agents</span>
+<span class="tok">search_work</span>   <span class="tok">list_projects</span>
+<span class="tok">get_report</span>    <span class="tok">time_summary</span>
+
+<span class="c"># from inside Claude Code, with the slash command</span>
+/worklens last-week</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec sec--band" id="privacy" aria-labelledby="privacy-title">
+    <div class="container">
+      <div class="head-split">
+        <h2 id="privacy-title"><span data-lang="en">4. Privacy</span><span data-lang="vi">4. Quyền riêng tư</span></h2>
+        <p class="lead"><span data-lang="en">The default LLM is the Claude Code you already run. Nothing goes to an external provider until you consent to that exact provider and URL.</span><span data-lang="vi">LLM mặc định là Claude Code bạn đang dùng. Không gì được gửi tới nhà cung cấp bên ngoài cho tới khi bạn đồng ý đúng nhà cung cấp và URL đó.</span></p>
+      </div>
+      <div class="table-wrap">
+        <table class="ledger ledger--privacy">
+          <tbody>
+            <tr><th scope="row"><span data-lang="en">Reads</span><span data-lang="vi">Đọc</span></th><td><span data-lang="en">Claude Code transcripts on your machine, read-only.</span><span data-lang="vi">Transcript Claude Code trên máy bạn, chỉ đọc.</span></td></tr>
+            <tr><th scope="row"><span data-lang="en">Stores</span><span data-lang="vi">Lưu</span></th><td><span data-lang="en">Redacted summaries and the search index, locally. Never raw transcripts.</span><span data-lang="vi">Bản tóm tắt đã che và index tìm kiếm, trên máy. Không bao giờ lưu transcript gốc.</span></td></tr>
+            <tr><th scope="row"><span data-lang="en">Redacts</span><span data-lang="vi">Che</span></th><td><span data-lang="en">API keys, tokens, passwords, absolute paths and high-entropy strings, before any prompt, PDF or message.</span><span data-lang="vi">API key, token, mật khẩu, đường dẫn tuyệt đối và chuỗi ngẫu nhiên, trước mọi prompt, PDF hay tin nhắn.</span></td></tr>
+            <tr><th scope="row"><span data-lang="en">Sends</span><span data-lang="vi">Gửi</span></th><td><span data-lang="en">The PDF to your own private Telegram chat. You decide what to forward.</span><span data-lang="vi">File PDF tới chat Telegram riêng của bạn. Bạn tự quyết định chuyển tiếp gì.</span></td></tr>
+            <tr><th scope="row"><span data-lang="en">Deletes</span><span data-lang="vi">Xóa</span></th><td><span data-lang="en"><code>worklens purge --before 2026-01-01</code> removes indexed data for good.</span><span data-lang="vi"><code>worklens purge --before 2026-01-01</code> xóa vĩnh viễn dữ liệu đã index.</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note"><a href="https://github.com/OWNER/worklens/blob/main/PRIVACY.md"><span data-lang="en">Read the full privacy notes</span><span data-lang="vi">Đọc đầy đủ về quyền riêng tư</span></a></p>
+    </div>
+  </section>
+
+  <section class="sec sec--install" id="install" aria-labelledby="install-title">
+    <div class="container install">
+      <div class="install__head">
+        <h2 id="install-title"><span data-lang="en">Install in three steps</span><span data-lang="vi">Cài đặt trong ba bước</span></h2>
+        <p class="lead"><span data-lang="en">Python 3.11 or newer, and Claude Code on your PATH for the default LLM.</span><span data-lang="vi">Cần Python 3.11 trở lên và lệnh <code>claude</code> trong PATH cho LLM mặc định.</span></p>
+      </div>
+      <div class="tabs" data-tabs>
+        <div class="tabs__list" role="tablist" aria-label="Operating system">
+          <button type="button" role="tab" id="tab-ubuntu" aria-controls="panel-ubuntu" aria-selected="true">Ubuntu</button>
+          <button type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" tabindex="-1">Windows</button>
+        </div>
+        <div class="tabs__panel" role="tabpanel" id="panel-ubuntu" aria-labelledby="tab-ubuntu" tabindex="0">
+          <h3 class="tabs__fallback">Ubuntu</h3>
+          <ol class="steps">
+            <li>
+              <p><span data-lang="en">Install the CLI with uv or pipx.</span><span data-lang="vi">Cài CLI bằng uv hoặc pipx.</span></p>
+              <div class="cmd"><code>uv tool install worklens</code><button type="button" class="cmd__copy" data-copy="uv tool install worklens"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button></div>
+            </li>
+            <li>
+              <p><span data-lang="en">Run the setup: language, Telegram bot, LLM and schedule.</span><span data-lang="vi">Chạy thiết lập: ngôn ngữ, bot Telegram, LLM và lịch.</span></p>
+              <div class="cmd"><code>worklens init</code><button type="button" class="cmd__copy" data-copy="worklens init"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button></div>
+            </li>
+            <li>
+              <p><span data-lang="en">Check the systemd user timer and the next due report.</span><span data-lang="vi">Kiểm tra systemd timer người dùng và báo cáo kế tiếp.</span></p>
+              <div class="cmd"><code>worklens schedule status</code><button type="button" class="cmd__copy" data-copy="worklens schedule status"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button></div>
+            </li>
+          </ol>
+        </div>
+        <div class="tabs__panel" role="tabpanel" id="panel-windows" aria-labelledby="tab-windows" tabindex="0">
+          <h3 class="tabs__fallback">Windows</h3>
+          <ol class="steps">
+            <li>
+              <p><span data-lang="en">In PowerShell, install with uv or pipx. Or unpack the <code>.zip</code> from <a href="https://github.com/OWNER/worklens/releases">GitHub Releases</a>.</span><span data-lang="vi">Trong PowerShell, cài bằng uv hoặc pipx. Hoặc giải nén file <code>.zip</code> từ <a href="https://github.com/OWNER/worklens/releases">GitHub Releases</a>.</span></p>
+              <div class="cmd"><code>uv tool install worklens</code><button type="button" class="cmd__copy" data-copy="uv tool install worklens"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button></div>
+            </li>
+            <li>
+              <p><span data-lang="en">Run the setup: language, Telegram bot, LLM and schedule.</span><span data-lang="vi">Chạy thiết lập: ngôn ngữ, bot Telegram, LLM và lịch.</span></p>
+              <div class="cmd"><code>worklens init</code><button type="button" class="cmd__copy" data-copy="worklens init"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button></div>
+            </li>
+            <li>
+              <p><span data-lang="en">Check the Task Scheduler job. No administrator rights needed.</span><span data-lang="vi">Kiểm tra tác vụ trong Task Scheduler. Không cần quyền administrator.</span></p>
+              <div class="cmd"><code>worklens schedule status</code><button type="button" class="cmd__copy" data-copy="worklens schedule status"><span data-lang="en">Copy</span><span data-lang="vi">Chép</span></button></div>
+            </li>
+          </ol>
+        </div>
+      </div>
+      <p class="sr-status visually-hidden" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+</main>
+
+<footer class="foot">
+  <div class="container foot__grid">
+    <div class="foot__brand">
+      <p class="foot__name">WorkLens</p>
+      <p><span data-lang="en">Work reports from your Claude Code sessions.</span><span data-lang="vi">Báo cáo công việc từ các phiên Claude Code của bạn.</span></p>
+    </div>
+    <nav class="foot__col" aria-labelledby="foot-project">
+      <p class="foot__label" id="foot-project"><span data-lang="en">Project</span><span data-lang="vi">Dự án</span></p>
+      <ul>
+        <li><a href="https://github.com/OWNER/worklens">GitHub</a></li>
+        <li><a href="https://pypi.org/project/worklens/">PyPI</a></li>
+        <li><a href="https://github.com/OWNER/worklens/releases"><span data-lang="en">Releases</span><span data-lang="vi">Bản phát hành</span></a></li>
+        <li><a href="https://github.com/OWNER/worklens/blob/main/LICENSE"><span data-lang="en">License (MIT)</span><span data-lang="vi">Giấy phép (MIT)</span></a></li>
+      </ul>
+    </nav>
+    <nav class="foot__col" aria-labelledby="foot-docs">
+      <p class="foot__label" id="foot-docs"><span data-lang="en">Documentation</span><span data-lang="vi">Tài liệu</span></p>
+      <ul>
+        <li><a href="https://github.com/OWNER/worklens#readme">Readme</a></li>
+        <li><a href="https://github.com/OWNER/worklens/blob/main/PRIVACY.md"><span data-lang="en">Privacy</span><span data-lang="vi">Quyền riêng tư</span></a></li>
+        <li><a href="https://github.com/OWNER/worklens/blob/main/SECURITY.md"><span data-lang="en">Security</span><span data-lang="vi">Bảo mật</span></a></li>
+        <li><a href="https://github.com/OWNER/worklens/blob/main/CHANGELOG.md"><span data-lang="en">Changelog</span><span data-lang="vi">Nhật ký thay đổi</span></a></li>
+      </ul>
+    </nav>
+  </div>
+  <div class="container foot__legal">
+    <p><span data-lang="en">Not affiliated with Anthropic. Claude and Claude Code are trademarks of their owner.</span><span data-lang="vi">Not affiliated with Anthropic. Dự án độc lập, không liên kết với Anthropic. Claude và Claude Code là thương hiệu của chủ sở hữu.</span></p>
+    <p><span data-lang="en">Set in Noto Sans, <a href="assets/fonts/OFL.txt">SIL Open Font License</a>. The sample report uses fake data.</span><span data-lang="vi">Phông chữ Noto Sans, <a href="assets/fonts/OFL.txt">SIL Open Font License</a>. Báo cáo mẫu dùng dữ liệu giả.</span></p>
+  </div>
+</footer>
+</body>
+</html>
