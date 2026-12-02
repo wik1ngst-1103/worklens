@@ -36,7 +36,7 @@
 
 <header class="mast">
   <div class="container mast__row">
-    <nav class="mast__links" aria-label="Sections">
+    <nav class="mast__links" aria-label="Sections" data-aria-label-vi="Các mục">
       <a href="#report"><span data-lang="en">Report</span><span data-lang="vi">Báo cáo</span></a>
       <a href="#privacy"><span data-lang="en">Privacy</span><span data-lang="vi">Riêng tư</span></a>
       <a href="#install"><span data-lang="en">Install</span><span data-lang="vi">Cài đặt</span></a>
@@ -106,7 +106,7 @@
         <figure class="pages">
           <a class="pages__stack" href="assets/sample-report.pdf">
             <img class="pages__back" src="assets/report-page2.webp" width="953" height="1348" alt="" loading="lazy" decoding="async">
-            <img class="pages__front" src="assets/report-page1.webp" width="953" height="1348" decoding="async" alt="Page 1 of a sample WorkLens report in Vietnamese: executive summary with 3 projects, 8 sessions and about 10.5 hours, a time-per-project bar chart, and a feature table for shop-api.">
+            <img class="pages__front" src="assets/report-page1.webp" width="953" height="1348" decoding="async" alt="Page 1 of a sample WorkLens report in Vietnamese: executive summary with 3 projects, 8 sessions and about 10.5 hours, a time-per-project bar chart, and a feature table for shop-api." data-alt-vi="Trang 1 của một báo cáo WorkLens mẫu bằng tiếng Việt: tóm tắt điều hành với 3 dự án, 8 phiên và khoảng 10,5 giờ, biểu đồ phân bổ thời gian theo dự án và bảng tính năng của shop-api.">
           </a>
           <figcaption class="caption">
             <span data-lang="en">After: page 1 of the <a href="assets/sample-report.pdf">sample report (PDF, 3 pages)</a>, generated from fake data.</span>
@@ -167,7 +167,7 @@
         <p class="lead"><span data-lang="en">Every summary lands in a local search index. Query it from the terminal, or let another agent read it over a read-only MCP server.</span><span data-lang="vi">Mọi bản tóm tắt được lưu vào index tìm kiếm trên máy. Tra cứu từ terminal, hoặc để agent khác đọc qua MCP server chỉ đọc.</span></p>
         <p class="note"><span data-lang="en">Old transcripts get cleaned up by Claude Code. The redacted summaries stay, so monthly and yearly reports still work.</span><span data-lang="vi">Claude Code tự xóa transcript cũ. Bản tóm tắt đã che vẫn còn, nên báo cáo tháng và năm vẫn chạy được.</span></p>
       </div>
-      <div class="pane graphite term" role="group" aria-label="Terminal example">
+      <div class="pane graphite term" role="group" aria-label="Terminal example" data-aria-label-vi="Ví dụ trên terminal">
 <pre class="pane__code"><code><span class="c"># search what you did</span>
 $ worklens search "vnpay webhook" --project shop-api
 
@@ -212,7 +212,7 @@ $ claude mcp add worklens -- worklens mcp
         <p class="lead"><span data-lang="en">Python 3.11 or newer, and Claude Code on your PATH for the default LLM.</span><span data-lang="vi">Cần Python 3.11 trở lên và lệnh <code>claude</code> trong PATH cho LLM mặc định.</span></p>
       </div>
       <div class="tabs" data-tabs>
-        <div class="tabs__list" role="tablist" aria-label="Operating system">
+        <div class="tabs__list" role="tablist" aria-label="Operating system" data-aria-label-vi="Hệ điều hành">
           <button type="button" role="tab" id="tab-ubuntu" aria-controls="panel-ubuntu" aria-selected="true">Ubuntu</button>
           <button type="button" role="tab" id="tab-windows" aria-controls="panel-windows" aria-selected="false" tabindex="-1">Windows</button>
         </div>

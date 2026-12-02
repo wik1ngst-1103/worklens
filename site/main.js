@@ -4,15 +4,13 @@
 
   var root = document.documentElement;
   var STORAGE_KEY = "worklens-lang";
+  var LOCALIZED_ATTRS = ["alt", "aria-label", "title"];
 
   /* Strings that live in attributes or the document head, per language. */
   var META = {
     en: {
       title: "WorkLens: Claude Code work reports on Telegram",
       description: "WorkLens is an open-source CLI for Ubuntu and Windows that turns your Claude Code session history into a PDF work report and sends it to your private Telegram chat every week. Local index, redaction, MIT licensed.",
-      sections: "Sections",
-      os: "Operating system",
-      terminal: "Terminal example",
       copied: "Copied to clipboard",
       copyFailed: "Copy failed. Select the command and copy it by hand.",
       copiedShort: "Copied"
@@ -20,9 +18,6 @@
     vi: {
       title: "WorkLens: Báo cáo công việc Claude Code gửi qua Telegram",
       description: "WorkLens là công cụ dòng lệnh mã nguồn mở cho Ubuntu và Windows, biến lịch sử phiên Claude Code thành báo cáo công việc PDF và tự động gửi tới chat Telegram riêng của bạn mỗi tuần. Index trên máy, che dữ liệu nhạy cảm, giấy phép MIT.",
-      sections: "Các mục",
-      os: "Hệ điều hành",
-      terminal: "Ví dụ trên terminal",
       copied: "Đã chép vào clipboard",
       copyFailed: "Không chép được. Hãy chọn lệnh và chép thủ công.",
       copiedShort: "Đã chép"
@@ -46,12 +41,13 @@
     setMeta("og:title", m.title);
     setMeta("og:description", m.description);
     setMeta("og:locale", lang === "vi" ? "vi_VN" : "en_US");
-    var nav = document.querySelector(".mast__links");
-    if (nav) nav.setAttribute("aria-label", m.sections);
-    var tl = document.querySelector('[role="tablist"]');
-    if (tl) tl.setAttribute("aria-label", m.os);
-    var term = document.querySelector(".term");
-    if (term) term.setAttribute("aria-label", m.terminal);
+    /* Translatable attributes: the HTML holds English, data-<attr>-vi holds Vietnamese. */
+    LOCALIZED_ATTRS.forEach(function (attr) {
+      document.querySelectorAll("[data-" + attr + "-vi]").forEach(function (el) {
+        if (!el.hasAttribute("data-" + attr + "-en")) el.setAttribute("data-" + attr + "-en", el.getAttribute(attr) || "");
+        el.setAttribute(attr, el.getAttribute("data-" + attr + "-" + lang));
+      });
+    });
     document.querySelectorAll("[data-set-lang]").forEach(function (b) {
       b.setAttribute("aria-pressed", String(b.getAttribute("data-set-lang") === lang));
     });
@@ -105,9 +101,13 @@
         if (!ok) return;
         var label = btn.querySelector('[data-lang="' + currentLang() + '"]');
         if (!label) return;
-        var old = label.textContent;
+        /* Remember the real label once, so repeated clicks never store "Copied" as the original. */
+        if (!label.hasAttribute("data-label")) label.setAttribute("data-label", label.textContent);
         label.textContent = m.copiedShort;
-        setTimeout(function () { label.textContent = old; }, 1600);
+        clearTimeout(btn._copyTimer);
+        btn._copyTimer = setTimeout(function () {
+          btn.querySelectorAll("[data-label]").forEach(function (l) { l.textContent = l.getAttribute("data-label"); });
+        }, 1600);
       }
       if (navigator.clipboard && navigator.clipboard.writeText) {
         navigator.clipboard.writeText(text).then(function () { done(true); }, function () { done(false); });
@@ -158,10 +158,12 @@
   function draw() {
     ctx.clearRect(0, 0, cols * CW, rows * CH);
     var mid = cols / 2;
+    /* Keep the centre clear for the text: narrow screens push the field out to the gutters. */
+    var clear = cols * CW < 640 ? 0.9 : cols * CW < 960 ? 0.6 : 0.38;
     for (var y = 0; y < rows; y++) {
       for (var x = 0; x < cols; x++) {
         var u = (x - mid) / mid; /* -1 left edge, 1 right edge */
-        var edge = Math.min(1, Math.max(0, (Math.abs(u) - 0.38) / 0.5));
+        var edge = Math.min(1, Math.max(0, (Math.abs(u) - clear) / (1 - clear)));
         if (edge <= 0) continue;
         var n = (noise(x, y, t) + 1) / 2;
         var d = n * edge;

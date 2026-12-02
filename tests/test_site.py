@@ -94,3 +94,23 @@ def test_pages_workflow() -> None:
         "group: pages",
     ):
         assert needle in wf, needle
+
+
+def test_site_sample_pdf_matches_example() -> None:
+    site_pdf = (SITE / "assets" / "sample-report.pdf").read_bytes()
+    example_pdf = (ROOT / "examples" / "sample-report.pdf").read_bytes()
+    assert site_pdf == example_pdf, (
+        "site/assets/sample-report.pdf is out of date; copy examples/sample-report.pdf"
+    )
+
+
+def test_localized_attributes_have_vietnamese() -> None:
+    html = _html()
+    for tag in re.findall(r"<img\b[^>]*>", html):
+        alt = re.search(r'\balt="([^"]*)"', tag)
+        if alt and alt.group(1):
+            assert "data-alt-vi=" in tag, tag
+    for tag in re.findall(r"<[a-z]+\b[^>]*\baria-label=\"[^\"]*\"[^>]*>", html):
+        if 'aria-label="WorkLens"' in tag or "Ngôn ngữ" in tag:
+            continue
+        assert "data-aria-label-vi=" in tag, tag
