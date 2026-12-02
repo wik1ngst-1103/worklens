@@ -40,7 +40,12 @@ Nothing else is sent. There is no analytics, crash reporting or update check.
 
 ## Redaction
 
-Before text is stored, sent to an LLM, rendered in a PDF or sent to Telegram, it is passed through a redactor that masks: API keys and tokens of common formats (Anthropic, OpenAI-style `sk-`, GitHub, AWS, Slack, JWT), Telegram bot tokens, `password=`/`token:`/`secret` style assignments, PEM private keys, URLs with embedded credentials, long high-entropy strings, optionally email addresses (`redact.redact_emails`), and your own `redact.extra_patterns`. Absolute paths are shortened to project-relative paths or `~`; full paths never appear in the PDF. Projects listed in `projects.deny_projects` are excluded entirely.
+Before text is stored, sent to an LLM, rendered in a PDF or sent to Telegram, it is passed through a redactor that masks: API keys and tokens of common formats (Anthropic, OpenAI-style `sk-`, GitHub, AWS, Slack, JWT), Telegram bot tokens, `password=`/`token:`/`secret` style assignments, PEM private keys, URLs with embedded credentials, long high-entropy strings, optionally email addresses (`redact.redact_emails`), and your own `redact.extra_patterns`. Paths inside the project are made project-relative, paths under your home folder become `~/...`, and other absolute paths that look like file-system paths (under common roots such as `/home`, `/Users`, `/srv`, `/opt`, `/var`, `/tmp`, `/mnt`, a drive letter or a UNC share) are reduced to their file name. Cookie and `Authorization` header values are masked. Projects listed in `projects.deny_projects` are excluded entirely.
+
+**Limits of path redaction.** To avoid mangling URL routes such as `/api/v1/users`, absolute paths under unusual top-level folders (for example `/code/other-project/src/app.py` or `/work/client-x/...`) that belong to a *different* project than the one being summarised are left as they are, and can appear in summaries, the PDF and Telegram captions. The current project's own folder is always replaced by its name, wherever it lives. If you keep projects under such a folder, you can:
+
+- add a pattern to `redact.extra_patterns`, e.g. `worklens config set redact.extra_patterns '/code/\S*'` (masks every path under `/code`), or a client name you never want to appear;
+- add sensitive projects to `projects.deny_projects` so they are never indexed, reported or searchable.
 
 Redaction is best-effort. Read a report before sharing it.
 
@@ -50,6 +55,6 @@ The default provider (`claude_cli`) needs no extra consent. Any other provider r
 
 ## Deleting your data
 
-- Delete indexed data older than a date: `worklens purge --before 2026-01-01 --yes` (without `--yes` it refuses and explains what would be deleted). Your Claude Code transcripts are untouched.
+- Delete indexed data older than a date: `worklens purge --before 2026-01-01 --yes` (without `--yes` it refuses and explains what would be deleted). Your Claude Code transcripts are untouched. The list of scheduled reports already delivered (schedule name, period, status, PDF path; no session content) is kept so that purged periods are not sent again.
 - Delete everything: uninstall the scheduler (`worklens schedule uninstall`), then remove the data directory, the config file, and the generated PDFs listed above. Remove the keyring entries for the service `worklens` if you used them.
 - Revoke the Telegram bot with @BotFather if you no longer want it.

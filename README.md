@@ -112,6 +112,7 @@ The OS scheduler (systemd `--user` timer, user crontab, or Windows Task Schedule
 - Stores locally: redacted session briefs, digests and the search index in WorkLens' data directory. Never raw transcripts.
 - Sends: summaries to your own Claude Code (`claude -p`) by default; to an external LLM only after you consented for that exact provider and URL; the PDF to your own private Telegram chat.
 - Redaction (API keys, tokens, passwords, absolute paths, high-entropy strings) runs before anything leaves your machine.
+- Path redaction is best-effort: absolute paths of *other* projects under unusual top-level folders (e.g. `/code/...`) may pass through as-is. Use `redact.extra_patterns` or `projects.deny_projects` if that matters to you (see [PRIVACY.md](PRIVACY.md#redaction)).
 - Delete everything you want with `worklens purge`.
 
 Full details: [PRIVACY.md](PRIVACY.md). Security reports: [SECURITY.md](SECURITY.md).

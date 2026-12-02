@@ -112,6 +112,7 @@ OS scheduler (timer `systemd --user`, crontab người dùng, hoặc Windows Tas
 - Lưu cục bộ: session brief đã che bí mật, digest và index tìm kiếm trong thư mục dữ liệu của WorkLens. Không bao giờ lưu transcript nguyên văn.
 - Gửi đi: tóm lược tới Claude Code của chính bạn (`claude -p`) theo mặc định; tới LLM bên ngoài chỉ sau khi bạn đồng ý cho đúng provider và URL đó; PDF tới chat Telegram riêng của bạn.
 - Việc che bí mật (API key, token, mật khẩu, đường dẫn tuyệt đối, chuỗi entropy cao) chạy trước khi bất kỳ dữ liệu nào rời máy.
+- Che đường dẫn chỉ ở mức cố gắng tốt nhất: đường dẫn tuyệt đối của dự án *khác* nằm dưới thư mục gốc ít gặp (ví dụ `/code/...`) có thể giữ nguyên. Nếu điều đó quan trọng, dùng `redact.extra_patterns` hoặc `projects.deny_projects` (xem [PRIVACY.md](PRIVACY.md#redaction)).
 - Xóa dữ liệu bất cứ lúc nào bằng `worklens purge`.
 
 Chi tiết: [PRIVACY.md](PRIVACY.md). Báo lỗ hổng bảo mật: [SECURITY.md](SECURITY.md).
