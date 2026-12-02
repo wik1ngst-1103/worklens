@@ -50,7 +50,7 @@ def _hours(segs: list[Segment]) -> float:
     return total_minutes(merge_segments(segs)) / 60.0
 
 
-def _feature_hours(digest: ProjectDigest, session_hours: dict[str, float]) -> dict[str, float]:
+def feature_hours(digest: ProjectDigest, session_hours: dict[str, float]) -> dict[str, float]:
     """Hours per feature: a session listed in k features contributes 1/k of its hours to each."""
     counts: dict[str, int] = defaultdict(int)
     for f in digest.features:
@@ -162,7 +162,7 @@ def build_report(
                 ref=ref,
                 hours=_hours(project_segs),
                 digest=digest,
-                feature_hours=_feature_hours(digest, session_hours) if digest else {},
+                feature_hours=feature_hours(digest, session_hours) if digest else {},
             )
         )
 

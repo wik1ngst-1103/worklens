@@ -544,6 +544,15 @@ def notify_test() -> None:
 
 
 @app.command()
+def mcp() -> None:
+    """Run the read-only MCP server over stdio (e.g. `claude mcp add worklens -- worklens mcp`)."""
+    from worklens.mcp_server import serve
+
+    with guard():
+        serve(commands.load())
+
+
+@app.command()
 def doctor(as_json: JsonOpt = False) -> None:
     """Check the setup and print hints (always exits 0)."""
     from worklens.doctor import run_checks
