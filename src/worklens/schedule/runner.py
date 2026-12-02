@@ -51,10 +51,18 @@ LOG_MAX_BYTES = 1024 * 1024
 LOG_BACKUPS = 5
 SKIP_KEY = "schedule_skipped_until:{name}"
 ANCHOR_KEY = "schedule_anchor:{name}"
-# max UTC end of a completed period this schedule delivered (sent/empty_sent): any period
-# ending at or before it is never re-sent, even if its report row no longer matches (time
-# zone changed so the UTC bounds moved, row removed)
+# UTC end of the newest period up to which run-due has handled EVERY due period of this
+# schedule (sent/empty_sent, or skipped by the catch-up limit), oldest first without gaps.
+# A period ending at or before it is never re-sent, even if its report row no longer matches
+# (time zone changed so the UTC bounds moved). Advanced only by run-due, never by a manual
+# ``schedule run`` (which could otherwise hide older undelivered periods).
 DELIVERED_KEY = "schedule_delivered_through:{name}:{period}"
+# the same watermark as a local end date (ISO, exclusive): periods are compared by local dates
+# too, so a time-zone change that moves period ends later in UTC is still recognised
+DELIVERED_DATE_KEY = "schedule_delivered_through_date:{name}:{period}"
+# one-time seed of the watermark from rows recorded before schema v3 (no local dates)
+BACKFILL_KEY = "schedule_watermark_backfilled:{name}:{period}"
+_DELIVERED = ("sent", "empty_sent")
 ERROR_KEY = "run_error:{scope}"  # last notified run-level error kind; "" once a run succeeds
 GLOBAL_SCOPE = "*"
 # delivery target remembered outside the config (data dir), so a run that cannot read the
@@ -575,8 +583,9 @@ class _Run:
 
         # b. due periods, oldest first
         mark = self._skip_mark(sched)
-
+        self._backfill_watermark(sched)
         delivered = self._delivered_through(sched)
+        delivered_date = self._delivered_through_date(sched)
 
         def handled(p: Period) -> bool:
             if mark is not None and p.end <= mark:
@@ -584,7 +593,9 @@ class _Run:
             row = self._find_row(sched, p)
             if row is not None:
                 return row.status in _DONE  # an undelivered row (failed...) is retried
-            return delivered is not None and p.end <= delivered
+            if delivered is not None and p.end <= delivered:
+                return True
+            return delivered_date is not None and self._local_dates(p)[1] <= delivered_date
 
         anchored = sched.model_copy(update={"created_at": self._anchor(sched)})
         run, skipped = due_periods(anchored, self.now, self.tz, handled, self.cfg.catch_up_max)
@@ -600,6 +611,7 @@ class _Run:
                 self.summary.skipped.append(RunItem(sched.name, p, "skipped"))
         for p in run:
             self._process(sched, p, self._find_row(sched, p), newly_failed)
+        self._advance_watermark(sched, anchored.created_at)
 
         # c. notices: one per kind per schedule
         if newly_failed:
@@ -668,21 +680,59 @@ class _Run:
         key = DELIVERED_KEY.format(name=sched.name, period=sched.period)
         return _parse_dt(repo.get_meta(self.conn, key))
 
-    def _mark_delivered(self, sched: ScheduleConfig, period: Period) -> None:
-        if period.end > self.now:  # an in-progress period (``schedule run``) is not done
-            return
+    def _delivered_through_date(self, sched: ScheduleConfig) -> str | None:
+        key = DELIVERED_DATE_KEY.format(name=sched.name, period=sched.period)
+        return repo.get_meta(self.conn, key) or None
+
+    def _set_watermark(self, sched: ScheduleConfig, end: datetime, local_end: str) -> None:
+        key = DELIVERED_KEY.format(name=sched.name, period=sched.period)
+        repo.set_meta(self.conn, key, end.astimezone(UTC).isoformat())
+        key = DELIVERED_DATE_KEY.format(name=sched.name, period=sched.period)
+        repo.set_meta(self.conn, key, local_end)
+
+    def _advance_watermark(self, sched: ScheduleConfig, anchor: datetime) -> None:
+        """Move the watermark over the contiguous run of handled due periods (oldest first):
+        it stops at the first due period that is not delivered or skipped."""
         current = self._delivered_through(sched)
-        if current is None or period.end > current:
-            key = DELIVERED_KEY.format(name=sched.name, period=sched.period)
-            repo.set_meta(self.conn, key, period.end.astimezone(UTC).isoformat())
+        current_date = self._delivered_through_date(sched)
+        mark = self._skip_mark(sched)
+        new: Period | None = None
+        for p in periods_between(sched.period, anchor, self.now, self.tz):
+            if (current is not None and p.end <= current) or (
+                current_date is not None and self._local_dates(p)[1] <= current_date
+            ):
+                continue
+            if self.now < due_at(p, sched, self.tz):
+                break
+            if not (mark is not None and p.end <= mark):
+                row = self._find_row(sched, p)
+                if row is None or row.status not in _DELIVERED:
+                    break
+            new = p
+        if new is not None:
+            self._set_watermark(sched, new.end, self._local_dates(new)[1])
+
+    def _backfill_watermark(self, sched: ScheduleConfig) -> None:
+        """First run after the v3 upgrade: seed the watermark from the delivered rows recorded
+        before local dates existed, so a time-zone change right after upgrading cannot make
+        them look undelivered."""
+        flag = BACKFILL_KEY.format(name=sched.name, period=sched.period)
+        if repo.get_meta(self.conn, flag):
+            return
+        if self._delivered_through(sched) is None:
+            legacy = repo.max_legacy_delivered_end(self.conn, sched.name)
+            if legacy is not None:
+                # the zone it was recorded in is unknown; a period ends at local midnight, so
+                # the nearest UTC midnight gives its local date (offsets up to ±12 h)
+                local_end = (legacy.astimezone(UTC) + timedelta(hours=12)).date().isoformat()
+                self._set_watermark(sched, legacy, local_end)
+        repo.set_meta(self.conn, flag, "1")
 
     def _skip_mark(self, sched: ScheduleConfig) -> datetime | None:
         return _parse_dt(repo.get_meta(self.conn, SKIP_KEY.format(name=sched.name)))
 
     def _record(self, sched: ScheduleConfig, period: Period, status: str) -> None:
         item = RunItem(sched.name, period, status)
-        if status in ("sent", "empty_sent") and period.kind == sched.period:
-            self._mark_delivered(sched, period)
         (self.summary.failed if status == "failed" else self.summary.ran).append(item)
         log.info("schedule %s: period %s -> %s", sched.name, _dates(period), status)
 

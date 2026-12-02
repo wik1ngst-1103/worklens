@@ -820,3 +820,84 @@ def test_failed_period_still_retried_with_watermark(
     run(L(11, 23, 9))
     assert status_of(conn, week(11, 9)) == "sent"
     assert status_of(conn, week(11, 16)) == "sent"
+
+
+def test_manual_run_does_not_hide_older_catch_up_periods(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    """Re-review: `schedule run` for last week must not mark older undelivered weeks done."""
+    from worklens.schedule.runner import run_schedule_period
+
+    add_session(conn, A, L(11, 3, 9))
+    add_session(conn, A, L(11, 10, 9))
+    run = Runner(tmp_path, conn, make_cfg(tmp_path, created=L(11, 1)))
+    cfg = run.cfg
+    # machine was off; the first action on 17/11 is `worklens schedule run weekly`
+    run_schedule_period(
+        cfg, conn, cfg.schedules[0], week(11, 9), now=L(11, 17, 9),
+        provider_factory=run.provider_factory, telegram_factory=lambda _c: run.tg,
+        ingest=run._ingest, data_dir=tmp_path / "data",
+    )  # fmt: skip
+    assert status_of(conn, week(11, 9)) == "sent"
+    run(L(11, 17, 10))
+    assert status_of(conn, week(11, 2)) == "sent"
+
+
+def test_watermark_only_advances_contiguously(tmp_path: Path, conn: sqlite3.Connection) -> None:
+    add_session(conn, A, L(11, 3, 9))
+    add_session(conn, A, L(11, 10, 9))
+    run = Runner(tmp_path, conn, make_cfg(tmp_path, created=L(11, 1)))
+    real = run.provider
+    calls = {"n": 0}
+
+    def flaky(_c: Config) -> Any:
+        calls["n"] += 1
+        if calls["n"] == 1:  # the oldest week fails, the next one is sent
+            raise LLMError("boom")
+        return real
+
+    run.provider_factory = flaky
+    run(L(11, 17, 9))
+    assert status_of(conn, week(11, 2)) == "failed"
+    assert status_of(conn, week(11, 9)) == "sent"
+    key = "schedule_delivered_through:weekly:week"
+    wm = repo.get_meta(conn, key)  # blocked by the failed week 2/11
+    assert wm is None or datetime.fromisoformat(wm) <= week(11, 2).start
+    run.provider_factory = lambda _c: real
+    run(L(11, 17, 10))
+    assert status_of(conn, week(11, 2)) == "sent"
+    assert repo.get_meta(conn, key) == week(11, 9).end.astimezone(UTC).isoformat()
+
+
+def test_upgrade_backfills_watermark_from_legacy_rows(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    """Rows recorded before schema v3 have no local dates; a time-zone change right after
+    the upgrade must still not re-send them."""
+    for d in (2, 9, 16):
+        add_session(conn, A, L(11, d, 9))
+    weeks = [Period(L(10, 26), L(11, 2), "week"), week(11, 2), week(11, 9), week(11, 16)]
+    for p in weeks:  # as an old version recorded them (no local dates)
+        repo.record_report(
+            conn, schedule_name="weekly", kind="scheduled", period_start=p.start,
+            period_end=p.end, projects=None, pdf_path=None, status="sent",
+        )  # fmt: skip
+    cfg = make_cfg(tmp_path, created=L(10, 26))
+    cfg.time.timezone = "Europe/Berlin"
+    run = Runner(tmp_path, conn, cfg)
+    run(datetime(2026, 11, 24, 9, 0, tzinfo=UTC))
+    assert run.telegram.calls == 0
+
+
+def test_watermark_keeps_advancing_after_westward_tz_change(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    cfg = make_cfg(tmp_path, created=L(11, 1))
+    run = Runner(tmp_path, conn, cfg)
+    run(L(11, 17, 9))
+    cfg.time.timezone = "Europe/Berlin"
+    berlin = ZoneInfo("Europe/Berlin")
+    run(datetime(2026, 11, 24, 9, 0, tzinfo=berlin))
+    run(datetime(2026, 12, 1, 9, 0, tzinfo=berlin))
+    key = "schedule_delivered_through_date:weekly:week"
+    assert repo.get_meta(conn, key) == "2026-11-30"

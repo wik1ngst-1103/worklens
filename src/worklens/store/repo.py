@@ -508,6 +508,17 @@ def get_report_row_by_local_dates(
     return None if r is None else _report(r)
 
 
+def max_legacy_delivered_end(conn: sqlite3.Connection, schedule_name: str) -> datetime | None:
+    """Latest period end of a delivered (sent/empty_sent) row of ``schedule_name`` recorded
+    before schema v3 (no local dates)."""
+    r = conn.execute(
+        "SELECT MAX(period_end) FROM reports WHERE schedule_name = ? AND local_start IS NULL "
+        "AND status IN ('sent','empty_sent')",
+        (schedule_name,),
+    ).fetchone()
+    return None if r[0] is None else _load(r[0])
+
+
 def reports_with_status(
     conn: sqlite3.Connection, schedule_name: str, status: str
 ) -> list[ReportRow]:
