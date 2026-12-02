@@ -36,6 +36,7 @@ from worklens.llm import ClaudeNotFound, ConsentRequired, LLMError, LLMProvider,
 from worklens.llm.base import safe_error_text
 from worklens.notify.telegram import CAPTION_LIMIT, NotifyError, TelegramClient
 from worklens.periods import Lang, Period, periods_between, resolve_tz
+from worklens.projects import is_denied_ref
 from worklens.redact import redact_text
 from worklens.report import build_report, render_pdf, report_filename
 from worklens.report.i18n import fmt_hours, t
@@ -771,7 +772,7 @@ class _Run:
         for ref in repo.list_projects(self.conn):
             if ids is not None and ref.id not in ids:
                 continue
-            if any(fnmatch.fnmatch(ref.name, p) or fnmatch.fnmatch(ref.id, p) for p in deny):
+            if is_denied_ref(ref, deny):
                 continue
             if repo.segments_in(self.conn, period.start, period.end, ref.id):
                 return True

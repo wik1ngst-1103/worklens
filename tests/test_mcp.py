@@ -204,3 +204,18 @@ def test_server_registers_four_tools(db: Path) -> None:
         "search_work",
         "time_summary",
     ]
+
+
+def test_deny_matching_agrees_with_report_builder(db: Path) -> None:
+    """MCP and the PDF builder apply the same (case-insensitive) deny rule."""
+    from worklens.periods import Period
+    from worklens.report import build_report
+
+    cfg = Config()
+    cfg.time.timezone = "Asia/Ho_Chi_Minh"
+    cfg.projects.deny_projects = ["DATA-*"]
+    mcp_names = [r["name"] for r in mcp_server.list_projects(cfg, factory(db), None, None)]
+    conn = connect(db)
+    data = build_report(conn, cfg, Period(START, END, "week"), None, provider=None)
+    conn.close()
+    assert mcp_names == [p.ref.name for p in data.projects] == ["acme-portal"]

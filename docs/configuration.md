@@ -67,7 +67,7 @@ Displayed hours are rounded to 0.5 and marked with `~` because they are estimate
 | Key | Default | Meaning |
 |---|---|---|
 | `aliases` | `{}` | Table of `"<path glob>" = "<project name>"`. Matched against the session working directory (forward slashes). Highest priority for merging. |
-| `deny_projects` | `[]` | Globs matched against project names or ids. Matching projects are never ingested into reports, search or MCP. |
+| `deny_projects` | `[]` | Globs matched against project names or ids (case-insensitive; `\` and `/` are treated alike). Matching projects are never ingested into reports, search or MCP. |
 
 Without an alias, projects are merged by git root (worktrees fold into the main repo), then by the Claude Code worktree path pattern, then by the working directory itself.
 

@@ -7,7 +7,6 @@ filesystem paths (project ids are root paths and stay local).
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import sqlite3
 from collections import defaultdict
@@ -23,7 +22,7 @@ from worklens.commands import all_time, project_stats
 from worklens.config import Config, data_dir
 from worklens.digest.schema import ProjectDigest
 from worklens.periods import Period, custom_period, resolve_tz
-from worklens.projects import ProjectRef
+from worklens.projects import ProjectRef, is_denied
 from worklens.report.builder import feature_hours
 from worklens.store import repo, search
 from worklens.timeline import clip, merge_segments, round_half_hour, total_minutes
@@ -103,10 +102,7 @@ def _optional_bounds(
 
 
 def _denied(cfg: Config, name: str, pid: str) -> bool:
-    return any(
-        fnmatch.fnmatchcase(name, p) or fnmatch.fnmatchcase(pid, p)
-        for p in cfg.projects.deny_projects
-    )
+    return is_denied(name, pid, cfg.projects.deny_projects)
 
 
 def _refs(conn: sqlite3.Connection, cfg: Config) -> list[ProjectRef]:

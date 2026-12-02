@@ -7,7 +7,6 @@ only ever read.
 
 from __future__ import annotations
 
-import fnmatch
 import json
 import sqlite3
 from collections.abc import Callable, Iterable
@@ -20,7 +19,7 @@ from worklens.digest.extract import bridge_segment, build_brief, merge_briefs
 from worklens.ingest.locate import iter_transcript_files
 from worklens.ingest.models import Event, ParseResult
 from worklens.ingest.parser import parse_file
-from worklens.projects import GitRunner, ProjectRef, resolve_project
+from worklens.projects import GitRunner, ProjectRef, is_denied_ref, resolve_project
 from worklens.redact import redact_text
 from worklens.store import repo
 from worklens.timeline import Segment, merge_segments, segments_from_timestamps, total_minutes
@@ -74,10 +73,7 @@ class _Resolver:
         return ref
 
     def denied(self, ref: ProjectRef) -> bool:
-        return any(
-            fnmatch.fnmatchcase(ref.name, pat) or fnmatch.fnmatchcase(ref.id, pat)
-            for pat in self._deny
-        )
+        return is_denied_ref(ref, self._deny)
 
     def flush(self) -> None:
         """Persist newly resolved cwds (call inside the file's transaction)."""

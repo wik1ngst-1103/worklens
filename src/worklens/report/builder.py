@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import fnmatch
 import re
 import sqlite3
 import unicodedata
@@ -15,7 +14,7 @@ from worklens.digest.pipeline import RedactOpts, build_period_summary, build_pro
 from worklens.digest.schema import ProjectDigest
 from worklens.llm.base import LLMProvider
 from worklens.periods import Period
-from worklens.projects import ProjectRef
+from worklens.projects import ProjectRef, is_denied_ref
 from worklens.redact import redact_text
 from worklens.report.model import (
     Appendix,
@@ -39,7 +38,7 @@ def redact_opts(cfg: Config) -> RedactOpts:
 
 
 def _denied(ref: ProjectRef, patterns: list[str]) -> bool:
-    return any(fnmatch.fnmatch(ref.name, p) or fnmatch.fnmatch(ref.id, p) for p in patterns)
+    return is_denied_ref(ref, patterns)
 
 
 def _root(ref: ProjectRef) -> str | None:
@@ -95,7 +94,7 @@ def build_report(
 ) -> ReportData:
     """Aggregate the report for ``period`` (all projects, or only ``project_ids``).
 
-    Projects matching ``cfg.projects.deny_projects`` (fnmatch on name or id) are dropped.
+    Projects matching ``cfg.projects.deny_projects`` are dropped (``projects.is_denied``).
     ``provider=None`` is ``--no-llm`` mode: no digests and no summary; the appendix
     (sessions + commits) is then ALWAYS included regardless of ``report.sections.appendix``,
     since otherwise the report would carry almost no content. Commits are only read when

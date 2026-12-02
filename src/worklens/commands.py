@@ -61,7 +61,7 @@ from worklens.periods import (
     periods_between,
     resolve_tz,
 )
-from worklens.projects import ProjectRef
+from worklens.projects import ProjectRef, is_denied_ref
 from worklens.report import ReportData, build_report, render_pdf, report_filename
 from worklens.report.i18n import fmt_hours
 from worklens.schedule.installers import InstallerError, detect_installer, get_installer
@@ -234,10 +234,7 @@ def period_json(p: Period, lang: Lang) -> dict[str, str]:
 
 
 def _denied(ref: ProjectRef, cfg: Config) -> bool:
-    return any(
-        fnmatch.fnmatch(ref.name, p) or fnmatch.fnmatch(ref.id, p)
-        for p in cfg.projects.deny_projects
-    )
+    return is_denied_ref(ref, cfg.projects.deny_projects)
 
 
 def select_projects(

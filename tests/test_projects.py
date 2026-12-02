@@ -204,3 +204,25 @@ def test_toplevel_adopts_windows_style_of_cwd(monkeypatch: pytest.MonkeyPatch) -
     git = FakeGit({COMMON: "C:/repo/.git/modules/m", TOPLEVEL: "C:/repo/m"})
     ref = resolve_project("C:\\repo\\m\\src", aliases={}, git_runner=git)
     assert ref == ProjectRef(id="C:\\repo\\m", name="m")
+
+
+# --- deny matching (one rule everywhere) -----------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("name", "pid", "patterns", "expected"),
+    [
+        ("acme-portal", "/srv/acme-portal", ["acme-*"], True),
+        ("acme-portal", "/srv/acme-portal", ["ACME-*"], True),  # case-insensitive
+        ("Acme-Portal", "/srv/Acme-Portal", ["acme-portal"], True),
+        ("x", "/srv/secret/x", ["/SRV/secret/*"], True),  # by id
+        ("x", "C:\\Work\\Secret\\x", ["c:/work/secret/*"], True),  # separators normalised
+        ("x", "/srv/secret/x", ["\\srv\\secret\\x"], True),
+        ("acme-portal", "/srv/acme-portal", ["data-*"], False),
+        ("acme-portal", "/srv/acme-portal", [], False),
+    ],
+)
+def test_is_denied(name: str, pid: str, patterns: list[str], expected: bool) -> None:
+    from worklens.projects import is_denied
+
+    assert is_denied(name, pid, patterns) is expected

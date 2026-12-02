@@ -22,6 +22,26 @@ class ProjectRef:
     name: str
 
 
+def _deny_norm(s: str) -> str:
+    return s.replace("\\", "/").casefold()
+
+
+def is_denied(name: str, pid: str, patterns: Iterable[str]) -> bool:
+    """Whether a project matches ``projects.deny_projects``: a glob matched against its name
+    or its id, case-insensitively and with ``\\`` and ``/`` treated alike. The one rule used
+    by ingest, reports, run-due, the CLI and MCP."""
+    n, i = _deny_norm(name), _deny_norm(pid)
+    for pat in patterns:
+        p = _deny_norm(pat)
+        if fnmatch.fnmatchcase(n, p) or fnmatch.fnmatchcase(i, p):
+            return True
+    return False
+
+
+def is_denied_ref(ref: ProjectRef, patterns: Iterable[str]) -> bool:
+    return is_denied(ref.name, ref.id, patterns)
+
+
 def default_git_runner(args: list[str], cwd: str) -> str | None:
     """Run ``git <args>`` in ``cwd``; stripped stdout on success, else None."""
     try:
