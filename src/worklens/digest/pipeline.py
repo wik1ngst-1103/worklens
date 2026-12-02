@@ -363,6 +363,9 @@ def _gather(ctx: _Ctx, period: Period) -> _Inputs:
 
 def _key(ctx: _Ctx, start: datetime, end: datetime, input_hash: str, scope: str) -> str:
     payload = [
+        # provider identity: a digest made by the offline fake LLM (WORKLENS_FAKE_LLM) or
+        # another provider is never served from cache to this one
+        getattr(ctx.provider, "name", type(ctx.provider).__name__),
         ctx.project.id,
         scope,
         start.isoformat(),

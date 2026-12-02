@@ -640,3 +640,18 @@ def test_no_author_emails_means_no_commits_in_prompt(tmp_path: Path) -> None:
     )  # fmt: skip
     assert "coworker private change" in fake2.calls[0].user
     conn.close()
+
+
+def test_cache_keyed_by_provider(conn, commits) -> None:
+    """A digest made by the offline fake LLM is never served to a real provider."""
+    seed(conn, mk_brief(S1, L(11, 3, 10), research=[URL]))
+    fake = FakeProvider([FULL])
+    build(conn, fake)
+    real = FakeProvider([FULL])
+    real.name = "claude_cli"
+    build(conn, real)
+    assert len(real.calls) == 1  # cache miss: different provider
+    again = FakeProvider([FULL])
+    again.name = "claude_cli"
+    build(conn, again)
+    assert again.calls == []  # same provider: cache hit
