@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import io
 import re
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -90,12 +90,16 @@ class _Clean:
             s, extra_patterns=self._opts.extra_patterns, redact_emails=self._opts.redact_emails
         )
 
-    def __call__(self, s: str, limit: int | None = MAX_CELL_CHARS) -> str:
-        """Clean + escape; truncated to ``limit`` chars (a table row cannot split across
-        pages, so an over-long LLM field would otherwise abort the layout)."""
+    def __call__(self, s: str) -> str:
+        """Clean + escape, never truncated (for paragraphs, which split across pages)."""
+        return escape(self.text(s))
+
+    def cell(self, s: str) -> str:
+        """Clean + escape for a table cell, capped at ``MAX_CELL_CHARS``: a table row cannot
+        split across pages, so an over-long LLM field would otherwise abort the layout."""
         s = self.text(s)
-        if limit is not None and len(s) > limit:
-            s = s[: limit - 1].rstrip() + "…"
+        if len(s) > MAX_CELL_CHARS:
+            s = s[: MAX_CELL_CHARS - 1].rstrip() + "…"
         return escape(s)
 
 
@@ -360,14 +364,14 @@ def _sections(data: ReportData, st: dict[str, ParagraphStyle]) -> list[Flowable]
     elif data.summary is not None and data.summary.executive_summary.strip():
         for chunk in data.summary.executive_summary.split("\n\n"):
             if chunk.strip():
-                para(c(chunk.strip(), limit=None))
+                para(c(chunk.strip()))
     else:
         para(escape(t("summary.no_llm" if not data.llm else "summary.no_digest", lang)), "small")
 
     if data.projects:
         # 3. time allocation
         heading("section.time")
-        png = hours_by_project_png([(p.ref.name, p.hours) for p in data.projects], lang)
+        png = hours_by_project_png([(c.text(p.ref.name), p.hours) for p in data.projects], lang)
         img = Image(io.BytesIO(png))
         scale = CONTENT_W / img.imageWidth
         img.drawWidth, img.drawHeight = CONTENT_W, img.imageHeight * scale
@@ -381,7 +385,9 @@ def _sections(data: ReportData, st: dict[str, ParagraphStyle]) -> list[Flowable]
     # 5. techniques
     heading("section.techniques")
     if data.techniques:
-        rows = [[c(r.name), c("; ".join(r.where)), c(r.purpose)] for r in data.techniques]
+        rows = [
+            [c.cell(r.name), c.cell("; ".join(r.where)), c.cell(r.purpose)] for r in data.techniques
+        ]
         out.append(
             _table(
                 [escape(t(k, lang)) for k in ("col.technique", "col.where", "col.purpose")],
@@ -431,8 +437,8 @@ def _sections(data: ReportData, st: dict[str, ParagraphStyle]) -> list[Flowable]
             rows = [
                 [
                     fmt_date(s.date, lang),
-                    c(s.project),
-                    c(s.title) if s.title else escape(t("appendix.untitled", lang)),
+                    c.cell(s.project),
+                    c.cell(s.title) if s.title else escape(t("appendix.untitled", lang)),
                     fmt_hours(s.hours, lang, unit=False),
                 ]
                 for s in data.appendix.sessions
@@ -453,7 +459,7 @@ def _sections(data: ReportData, st: dict[str, ParagraphStyle]) -> list[Flowable]
         out.append(Paragraph(escape(t("appendix.commits", lang)), st["h4"]))
         if data.appendix.commits:
             rows = [
-                [fmt_date(k.date, lang), c(k.project), escape(k.sha), c(k.subject)]
+                [fmt_date(k.date, lang), c.cell(k.project), escape(k.sha), c.cell(k.subject)]
                 for k in data.appendix.commits
             ]
             out.append(
@@ -473,7 +479,7 @@ def _sections(data: ReportData, st: dict[str, ParagraphStyle]) -> list[Flowable]
 
 
 def _project(
-    p: ProjectSection, data: ReportData, c: Callable[[str], str], st: dict[str, ParagraphStyle]
+    p: ProjectSection, data: ReportData, c: _Clean, st: dict[str, ParagraphStyle]
 ) -> list[Flowable]:
     """One project block. Headings keep with what follows; tables split across pages."""
     lang = data.lang
@@ -495,9 +501,9 @@ def _project(
         out.append(Paragraph(escape(t("project.features", lang)), st["h4"]))
         rows = [
             [
-                c(f.name),
+                c.cell(f.name),
                 escape(t(f"status.{f.status}", lang)),
-                c(f.description),
+                c.cell(f.description),
                 fmt_hours(p.feature_hours.get(f.name, 0.0), lang, unit=False),
             ]
             for f in d.features
@@ -515,7 +521,7 @@ def _project(
         )
     if d.bugfixes:
         out.append(Paragraph(escape(t("project.bugfixes", lang)), st["h4"]))
-        rows = [[c(b.title), c(b.cause), c(b.fix)] for b in d.bugfixes]
+        rows = [[c.cell(b.title), c.cell(b.cause), c.cell(b.fix)] for b in d.bugfixes]
         out.append(
             _table(
                 [escape(t(k, lang)) for k in ("col.bug", "col.cause", "col.fix")],

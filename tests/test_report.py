@@ -4,6 +4,7 @@ import io
 import json
 import sqlite3
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -532,3 +533,44 @@ def test_long_fields_do_not_break_layout(tmp_path: Path) -> None:
     )
     text = render(_manual_report(digest), tmp_path)  # a too-tall table row would raise
     assert "…" in text
+
+
+def test_chart_labels_redacted(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from worklens.digest.pipeline import RedactOpts
+    from worklens.report import pdf as pdf_mod
+
+    seen: list[list[tuple[str, float]]] = []
+    real = pdf_mod.hours_by_project_png
+
+    def spy(rows: list[tuple[str, float]], lang: Any) -> bytes:
+        seen.append(rows)
+        return real(rows, lang)
+
+    monkeypatch.setattr(pdf_mod, "hours_by_project_png", spy)
+    data = _manual_report(ProjectDigest(project="client-zeta"))
+    ref = ProjectRef(f"{SECRET_ROOT}/client-zeta", "client-zeta")
+    data = replace(
+        data,
+        projects=[replace(data.projects[0], ref=ref)],
+        redact=RedactOpts(extra_patterns=("zeta",)),
+    )
+    text = render(data, tmp_path)
+    assert seen == [[("client-[REDACTED]", 1.0)]]
+    assert "zeta" not in text
+
+
+def test_long_body_text_not_truncated(tmp_path: Path) -> None:
+    scope = "ĐẦU " + " ".join(f"từ{i}" for i in range(400)) + " CUỐI"
+    assert len(scope) > 2000
+    text = render(_manual_report(ProjectDigest(project="acme-portal", scope=scope)), tmp_path)
+    assert "ĐẦU" in text and "từ399 CUỐI" in text
+    assert "…" not in text
+
+
+def test_data_since_compares_local_dates(tmp_path: Path, commits: list[Any]) -> None:
+    c = connect(tmp_path / "d.db")
+    repo.upsert_project(c, A)
+    add_session(c, SA1, A, L(11, 2, 9), 60, "đầu kỳ")  # 09:00 on the period's first day
+    data = build(c, cfg(), llm=False)
+    assert data.data_since is None
+    c.close()

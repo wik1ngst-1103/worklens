@@ -223,7 +223,12 @@ def build_report(
         appendix = Appendix(session_rows, commit_rows)
 
     earliest = repo.earliest_ingested(conn)
-    data_since = earliest if earliest is not None and period.start < earliest else None
+    # by local date: data starting at 09:00 on the period's first day is complete coverage
+    data_since = (
+        earliest
+        if earliest is not None and earliest.astimezone(tz).date() > period.start.date()
+        else None
+    )
 
     return ReportData(
         period=period,
