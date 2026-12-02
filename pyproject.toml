@@ -29,7 +29,7 @@ api = ["anthropic", "openai"]
 worklens = "worklens.cli:app"
 
 [dependency-groups]
-dev = ["pytest", "pytest-cov", "ruff", "mypy", "pypdf", "freezegun"]
+dev = ["pytest", "pytest-cov", "ruff", "mypy", "pypdf", "freezegun", "pyinstaller"]
 
 [build-system]
 requires = ["hatchling"]
