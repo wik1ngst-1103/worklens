@@ -35,8 +35,10 @@ class FakeRun:
 
 
 @pytest.fixture(autouse=True)
-def fake_run(monkeypatch: pytest.MonkeyPatch) -> FakeRun:
+def fake_run(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> FakeRun:
     monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    # scheduler_env() reads the saved config: never the user's real one
+    monkeypatch.setenv("WORKLENS_CONFIG_DIR", str(tmp_path / "isolated-cfg"))
     fake = FakeRun()
     monkeypatch.setattr(_base, "run_cmd", fake)
     return fake
@@ -411,3 +413,30 @@ def test_windows_render_with_claude_config_dir() -> None:
     args = root.find("t:Actions/t:Exec/t:Arguments", NS)
     assert args is not None
     assert args.text == '-m worklens run-due --claude-config-dir "D:\\My Claude"'
+
+
+def test_scheduler_env_uses_saved_claude_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Installing from a shell without CLAUDE_CONFIG_DIR still passes the saved claude_dir."""
+    from worklens.config import Config, save_config
+
+    monkeypatch.setenv("WORKLENS_CONFIG_DIR", str(tmp_path / "cfg"))
+    monkeypatch.setattr(_base.Path, "home", staticmethod(lambda: tmp_path / "home"))
+    ccd = tmp_path / "claude-alt"
+    (ccd / "projects").mkdir(parents=True)
+    cfg = Config(claude_dir=str(ccd))
+    save_config(cfg)
+    assert _base.scheduler_env() == {"CLAUDE_CONFIG_DIR": str(ccd)}
+    # pointing at the projects folder itself, or at a plain folder: not a config dir
+    save_config(Config(claude_dir=str(ccd / "projects")))
+    assert _base.scheduler_env() == {}
+    # the default ~/.claude needs no variable
+    default = tmp_path / "home" / ".claude"
+    (default / "projects").mkdir(parents=True)
+    save_config(Config(claude_dir=str(default)))
+    assert _base.scheduler_env() == {}
+    # the installing shell's variable wins
+    save_config(cfg)
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", CCD)
+    assert _base.scheduler_env() == {"CLAUDE_CONFIG_DIR": CCD}

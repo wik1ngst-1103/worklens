@@ -173,7 +173,8 @@ def _claude_config_env(cfg: Config) -> Check | None:
         None,
         f"CLAUDE_CONFIG_DIR={env} is set in this shell but not saved in the config; "
         "scheduled runs do not inherit it and would read ~/.claude instead",
-        f"Save it: worklens config set claude_dir {env} (then re-run worklens schedule install)",
+        f"Save it: worklens config set claude_dir {env}, then re-run worklens schedule install "
+        "(the job then gets CLAUDE_CONFIG_DIR from the saved claude_dir)",
     )
 
 

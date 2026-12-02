@@ -63,10 +63,36 @@ def scheduler_path(*, sep: str = os.pathsep) -> str:
 _CARRIED_ENV = ("CLAUDE_CONFIG_DIR",)
 
 
+def _saved_claude_config_dir() -> str | None:
+    """The saved ``claude_dir`` when it is a non-default Claude config dir (has ``projects/``)."""
+    from worklens.config import load_config
+
+    try:
+        raw = load_config().claude_dir
+    except Exception:  # unreadable config: install still works, just without it
+        return None
+    if not raw:
+        return None
+    base = Path(raw).expanduser()
+    try:
+        if not (base / "projects").is_dir():
+            return None
+        if base.resolve() == (Path.home() / ".claude").resolve():
+            return None  # the default needs no variable
+    except OSError:
+        return None
+    return str(base)
+
+
 def scheduler_env() -> dict[str, str]:
-    """Variables to set for the scheduled job, taken from the installing shell.
+    """Variables to set for the scheduled job.
 
     ``CLAUDE_CONFIG_DIR`` points Claude Code (and so ``claude -p`` auth and the transcript
-    directory) at a non-default location; systemd/cron/Task Scheduler do not see it.
+    directory) at a non-default location; systemd/cron/Task Scheduler do not see the
+    installing shell's environment. Taken from that shell, else from the saved
+    ``claude_dir`` when it is a Claude config dir.
     """
-    return {k: v for k in _CARRIED_ENV if (v := os.environ.get(k))}
+    env = {k: v for k in _CARRIED_ENV if (v := os.environ.get(k))}
+    if "CLAUDE_CONFIG_DIR" not in env and (saved := _saved_claude_config_dir()):
+        env["CLAUDE_CONFIG_DIR"] = saved
+    return env
