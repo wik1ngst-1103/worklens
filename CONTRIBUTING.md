@@ -7,7 +7,7 @@ Thanks for helping. By participating you agree to the [Code of Conduct](CODE_OF_
 You need Python 3.11+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
-git clone https://github.com/OWNER/worklens.git
+git clone https://github.com/wik1ngst-1103/worklens.git
 cd worklens
 uv sync --all-extras
 uv run worklens --help

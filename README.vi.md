@@ -30,7 +30,7 @@ uv tool install worklens
 pipx install worklens
 ```
 
-Bản binary độc lập cho Linux (`.tar.gz`) và Windows (`.zip`) có trong mỗi [GitHub Release](https://github.com/OWNER/worklens/releases). Giải nén và thêm thư mục `worklens` vào PATH.
+Bản binary độc lập cho Linux (`.tar.gz`) và Windows (`.zip`) có trong mỗi [GitHub Release](https://github.com/wik1ngst-1103/worklens/releases). Giải nén và thêm thư mục `worklens` vào PATH.
 
 Extras tùy chọn cho LLM ngoài: `uv tool install "worklens[api]"`.
 
@@ -135,7 +135,7 @@ Chạy `worklens doctor`. Lệnh kiểm tra thư mục Claude, `claude` CLI, git
 
 ## Đóng góp
 
-Rất hoan nghênh đóng góp. Đọc [CONTRIBUTING.md](CONTRIBUTING.md) và [Quy tắc ứng xử](CODE_OF_CONDUCT.md). Thay đổi được ghi trong [CHANGELOG.md](CHANGELOG.md). Repository: https://github.com/OWNER/worklens
+Rất hoan nghênh đóng góp. Đọc [CONTRIBUTING.md](CONTRIBUTING.md) và [Quy tắc ứng xử](CODE_OF_CONDUCT.md). Thay đổi được ghi trong [CHANGELOG.md](CHANGELOG.md). Repository: https://github.com/wik1ngst-1103/worklens
 
 ## Giấy phép
 

@@ -9,7 +9,7 @@ import pytest
 
 from worklens.notify.telegram import NotifyError, TelegramClient
 
-TOKEN = "123456789:AAH-fake_token_for_tests_only_0123456789"
+TOKEN = "123456789:" + "AAH-fake_token_for_tests_only_0123456789"
 GH = "ghp_" + "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8"
 
 

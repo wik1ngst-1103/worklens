@@ -30,7 +30,7 @@ uv tool install worklens
 pipx install worklens
 ```
 
-Standalone binaries for Linux (`.tar.gz`) and Windows (`.zip`) are attached to each [GitHub Release](https://github.com/OWNER/worklens/releases). Unpack and put the `worklens` folder on your PATH.
+Standalone binaries for Linux (`.tar.gz`) and Windows (`.zip`) are attached to each [GitHub Release](https://github.com/wik1ngst-1103/worklens/releases). Unpack and put the `worklens` folder on your PATH.
 
 Optional extras for external LLM providers: `uv tool install "worklens[api]"`.
 
@@ -135,7 +135,7 @@ Run `worklens doctor`. It checks the Claude directory, the `claude` CLI, git, th
 
 ## Contributing
 
-Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md). Repository: https://github.com/OWNER/worklens
+Contributions are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md). Changes are listed in [CHANGELOG.md](CHANGELOG.md). Repository: https://github.com/wik1ngst-1103/worklens
 
 ## License
 

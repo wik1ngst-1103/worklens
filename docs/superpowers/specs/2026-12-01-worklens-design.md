@@ -298,7 +298,7 @@ Bố cục (đã thống nhất với người dùng):
 - Bằng chứng commit chỉ lấy theo email tác giả (`git.author_emails` hoặc email git toàn cục); không có email → không đưa commit (tránh lẫn công việc người khác).
 - Chế độ `--no-llm` luôn kèm phụ lục (phiên + commit) bất kể `sections.appendix`.
 - Kiểm thử MCP thật dùng client MCP (Python SDK) thay vì `claude mcp add` (không ghi cấu hình Claude Code của người dùng).
-- Tài liệu dùng URL repo tạm `https://github.com/OWNER/worklens` cho tới khi chọn tổ chức.
+- URL repo: `https://github.com/wik1ngst-1103/worklens` (người dùng chọn 2026-12-02).
 - Đường dẫn Windows thực tế theo platformdirs: cấu hình và dữ liệu đều ở `%LOCALAPPDATA%\worklens\worklens` (spec §6.14 ghi `%APPDATA%\worklens\config.toml` — đã sửa theo thực tế). Tham số tool MCP là `from_date`/`to_date`. Cụm xác nhận đồng ý: `dong y` (vi) / `I agree` (en).
 - (Rà soát cuối) Chống gửi trùng: mỗi lịch nhớ mốc `schedule_delivered_through:<name>:<period>` (kết thúc UTC lớn nhất của kỳ đã gửi); dòng `reports` lưu thêm ngày địa phương của kỳ (schema v3) để khớp khi đổi múi giờ; `purge` giữ các dòng `reports` của lịch (không chứa nội dung phiên).
 - (Rà soát cuối) `deny_projects` so khớp glob không phân biệt hoa thường trên tên hoặc id, coi `\` và `/` như nhau — một hàm dùng chung (`projects.is_denied`).

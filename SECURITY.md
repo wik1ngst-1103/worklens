@@ -13,7 +13,7 @@ Only the latest 0.1.x release receives security fixes.
 
 Please do **not** open a public issue for security problems.
 
-Report privately with a [GitHub Security Advisory](https://github.com/OWNER/worklens/security/advisories/new) on this repository (Security tab, "Report a vulnerability").
+Report privately with a [GitHub Security Advisory](https://github.com/wik1ngst-1103/worklens/security/advisories/new) on this repository (Security tab, "Report a vulnerability").
 
 Include the version (`worklens --version`), your OS, what you observed, and steps to reproduce. Use fake data; never attach real transcripts, tokens or API keys. If you accidentally exposed a real secret, revoke it first.
 

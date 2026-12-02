@@ -53,7 +53,7 @@ def test_footer_links_and_disclaimer() -> None:
     html = _html()
     footer = html[html.index("<footer") :]
     assert "Not affiliated with Anthropic" in footer
-    assert "https://github.com/OWNER/worklens" in footer
+    assert "https://github.com/wik1ngst-1103/worklens" in footer
     assert "https://pypi.org/project/worklens/" in footer
     assert "LICENSE" in footer
 

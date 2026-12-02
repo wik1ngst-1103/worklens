@@ -384,7 +384,7 @@ def test_year_built_from_cached_months(conn, commits) -> None:
     assert d is not None and {f.evidence[0] for f in d.features} == {S1, S2}
 
 
-GHP = "ghp_abcdEFGH1234567890abcdEFGH1234567890"
+GHP = "gh" + "p_" + "abcdEFGH1234567890" + "abcdEFGH1234567890"
 
 
 def test_prompt_contains_no_secret_from_commit_subject(conn, commits) -> None:
