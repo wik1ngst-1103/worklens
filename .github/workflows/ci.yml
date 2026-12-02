@@ -21,3 +21,8 @@ jobs:
       - run: uv run ruff check .
       - run: uv run mypy src
       - run: uv run pytest -v
+      - name: pytest under a non-UTC timezone
+        if: runner.os == 'Linux'
+        env:
+          TZ: Asia/Ho_Chi_Minh
+        run: uv run pytest -v
