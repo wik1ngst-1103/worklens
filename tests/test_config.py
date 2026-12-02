@@ -242,3 +242,10 @@ def test_env_dir_overrides(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> N
     monkeypatch.delenv("WORKLENS_DATA_DIR")
     assert config_path().name == "config.toml" and config_path().parent != tmp_path / "cfg"
     assert data_dir() != tmp_path / "data"
+
+
+def test_claude_dir_expands_user(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    (tmp_path / "cc" / "projects").mkdir(parents=True)
+    assert claude_projects_dir(Config(claude_dir="~/cc")) == tmp_path / "cc" / "projects"

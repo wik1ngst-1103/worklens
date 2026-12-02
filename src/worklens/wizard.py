@@ -8,6 +8,7 @@ interrupted run keeps what was already set. ``--yes`` accepts defaults without a
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
@@ -93,12 +94,22 @@ class Wizard:
         n = sum(1 for _ in iter_transcript_files(path))
         self.out.print(f"Found {n} transcript files in {path}")
         if self.opts.yes or (n and self.confirm("Use this directory?")):
+            self._persist_claude_dir()
             return
         answer = self.text("Claude Code directory (contains projects/; empty = keep)")
         if answer:
             self.cfg.claude_dir = answer
             n = sum(1 for _ in iter_transcript_files(claude_projects_dir(self.cfg)))
             self.out.print(f"{n} transcript files found there.")
+
+    def _persist_claude_dir(self) -> None:
+        """Save the confirmed directory when it came from $CLAUDE_CONFIG_DIR: the scheduled
+        job (systemd/cron/Task Scheduler) does not inherit the shell's environment."""
+        env = os.environ.get("CLAUDE_CONFIG_DIR")
+        if self.cfg.claude_dir or not env:
+            return
+        self.cfg.claude_dir = env
+        self.out.print(f"Saved claude_dir = {env} (from CLAUDE_CONFIG_DIR).", markup=False)
 
     def language(self) -> None:
         self.step("2. Report language")

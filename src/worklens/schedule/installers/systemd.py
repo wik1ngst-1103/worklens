@@ -25,9 +25,12 @@ def _quote(arg: str, *, force: bool = False) -> str:
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def render(exe: list[str], *, path_env: str) -> dict[str, str]:
-    """Unit file contents keyed by file name (pure)."""
+def render(exe: list[str], *, path_env: str, env: dict[str, str] | None = None) -> dict[str, str]:
+    """Unit file contents keyed by file name (pure). ``env``: extra job variables."""
     exec_start = " ".join(_quote(a) for a in [*exe, "run-due"])
+    extra = "".join(
+        f"Environment={_quote(f'{k}={v}', force=True)}\n" for k, v in (env or {}).items()
+    )
     service = (
         "[Unit]\n"
         "Description=WorkLens: send due work reports\n"
@@ -35,6 +38,7 @@ def render(exe: list[str], *, path_env: str) -> dict[str, str]:
         "[Service]\n"
         "Type=oneshot\n"
         f"Environment={_quote('PATH=' + path_env, force=True)}\n"
+        f"{extra}"
         f"ExecStart={exec_start}\n"
     )
     timer = (
@@ -56,7 +60,8 @@ def render(exe: list[str], *, path_env: str) -> dict[str, str]:
 def install(exe: list[str]) -> str:
     d = unit_dir()
     d.mkdir(parents=True, exist_ok=True)
-    for name, text in render(exe, path_env=_base.scheduler_path(sep=":")).items():
+    units = render(exe, path_env=_base.scheduler_path(sep=":"), env=_base.scheduler_env())
+    for name, text in units.items():
         (d / name).write_text(text, encoding="utf-8")
     _base.run_checked(["systemctl", "--user", "daemon-reload"])
     _base.run_checked(["systemctl", "--user", "enable", "--now", TIMER])

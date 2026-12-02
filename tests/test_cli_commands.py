@@ -532,6 +532,8 @@ def test_init_noninteractive_with_flags(env: Env, monkeypatch: pytest.MonkeyPatc
     assert cfg.schedules[0].weekday == "mon" and cfg.schedules[0].at == "08:30"
     assert len(env.telegram.messages) == 1  # test message
     assert len(env.installer.installed) == 1
+    # the scheduled job does not inherit $CLAUDE_CONFIG_DIR: it is persisted
+    assert cfg.claude_dir == str(env.tmp / "claude")
 
     # re-runnable; explicit chat id, no install, backfill on
     r = env.invoke("init", "--yes", "--chat-id", "777", "--no-install")
@@ -799,3 +801,31 @@ def test_init_ctrl_c_mid_step_keeps_completed_steps_only(
     cfg = env.cfg()
     assert cfg.report.language == "en" and cfg.report.author == "Dev Two"
     assert cfg.llm.provider == "claude_cli"
+
+
+def test_doctor_warns_claude_config_dir_not_persisted(
+    env: Env, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(env.tmp / "claude"))
+    cfg = env.cfg()
+    cfg.claude_dir = None
+    checks = {c.name: c for c in doctor.run_checks(cfg)}
+    assert checks["claude_config_env"].ok is None
+    assert "claude_dir" in checks["claude_config_env"].hint
+    cfg.claude_dir = str(env.tmp / "claude")
+    assert "claude_config_env" not in {c.name for c in doctor.run_checks(cfg)}
+
+
+def test_run_due_claude_config_dir_option(env: Env, monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str | None] = []
+
+    def fake_run_due(cfg: Config, conn: Any) -> Any:
+        import os
+
+        seen.append(os.environ.get("CLAUDE_CONFIG_DIR"))
+        return SimpleNamespace(ran=[], skipped=[], failed=[])
+
+    monkeypatch.setattr(commands, "run_due_now", fake_run_due)
+    r = env.invoke("run-due", "--claude-config-dir", str(env.tmp / "cc"))
+    assert r.exit_code == 0, r.output
+    assert seen == [str(env.tmp / "cc")]

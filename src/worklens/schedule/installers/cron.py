@@ -17,12 +17,15 @@ def _cron_escape(cmd: str) -> str:
     return cmd.replace("%", "\\%")
 
 
-def render(exe: list[str], *, path_env: str) -> str:
-    """The marked block (pure). PATH is set per command, not as a crontab-wide variable,
-    so the user's other entries keep their environment.
+def render(exe: list[str], *, path_env: str, env: dict[str, str] | None = None) -> str:
+    """The marked block (pure). PATH (and ``env``) are set per command, not as crontab-wide
+    variables, so the user's other entries keep their environment.
     """
     cmd = " ".join(shlex.quote(a) for a in [*exe, "run-due"])
-    job = _cron_escape(f"PATH={shlex.quote(path_env)} {cmd} >/dev/null 2>&1")
+    assigns = " ".join(
+        f"{k}={shlex.quote(v)}" for k, v in {**(env or {}), "PATH": path_env}.items()
+    )
+    job = _cron_escape(f"{assigns} {cmd} >/dev/null 2>&1")
     return (
         "\n".join(
             [
@@ -87,7 +90,8 @@ def _write(text: str) -> None:
 
 def install(exe: list[str]) -> str:
     current = _read()
-    _write(merge(current, render(exe, path_env=_base.scheduler_path(sep=":"))))
+    block = render(exe, path_env=_base.scheduler_path(sep=":"), env=_base.scheduler_env())
+    _write(merge(current, block))
     return "installed user crontab entries (hourly + @reboot)"
 
 

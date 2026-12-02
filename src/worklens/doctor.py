@@ -157,10 +157,24 @@ def _config_file(cfg: Config, error: str | None = None) -> Check:
 
 def _claude_config_dir(cfg: Config) -> Path:
     if cfg.claude_dir:
-        base = Path(cfg.claude_dir)
+        base = Path(cfg.claude_dir).expanduser()
         return base.parent if base.name == "projects" else base
     env = os.environ.get("CLAUDE_CONFIG_DIR")
-    return Path(env) if env else Path.home() / ".claude"
+    return Path(env).expanduser() if env else Path.home() / ".claude"
+
+
+def _claude_config_env(cfg: Config) -> Check | None:
+    """$CLAUDE_CONFIG_DIR is set here but not saved: scheduled runs would not see it."""
+    env = os.environ.get("CLAUDE_CONFIG_DIR")
+    if not env or cfg.claude_dir:
+        return None
+    return Check(
+        "claude_config_env",
+        None,
+        f"CLAUDE_CONFIG_DIR={env} is set in this shell but not saved in the config; "
+        "scheduled runs do not inherit it and would read ~/.claude instead",
+        f"Save it: worklens config set claude_dir {env} (then re-run worklens schedule install)",
+    )
 
 
 def _cleanup_period(cfg: Config) -> Check:
@@ -259,6 +273,7 @@ def run_checks(
     own = conn is None
     out: list[Check | None] = [
         _safe("claude_dir", lambda: _claude_dir(cfg)),
+        _safe("claude_config_env", lambda: _claude_config_env(cfg)),
         _safe("claude_cli", lambda: _claude_cli(cfg)),
         _safe("git", _git),
         _safe("telegram", lambda: _telegram(cfg)),

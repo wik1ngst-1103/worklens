@@ -169,12 +169,12 @@ def claude_projects_dir(cfg: Config) -> Path:
     -> ``$CLAUDE_CONFIG_DIR/projects`` -> ``~/.claude/projects``.
     """
     if cfg.claude_dir:
-        base = Path(cfg.claude_dir)
+        base = Path(cfg.claude_dir).expanduser()
         sub = base / "projects"
         return sub if sub.is_dir() else base
     env = os.environ.get("CLAUDE_CONFIG_DIR")
     if env:
-        return Path(env) / "projects"
+        return Path(env).expanduser() / "projects"
     return Path.home() / ".claude" / "projects"
 
 

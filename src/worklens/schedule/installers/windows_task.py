@@ -31,12 +31,25 @@ def task_exe(exe: list[str]) -> list[str]:
     return list(exe)
 
 
-def render(exe: list[str], *, path_env: str = "", user: str | None = None) -> str:
-    """Task XML (pure). ``path_env`` is unused: tasks inherit the user's environment."""
+def render(
+    exe: list[str],
+    *,
+    path_env: str = "",
+    user: str | None = None,
+    env: dict[str, str] | None = None,
+) -> str:
+    """Task XML (pure). ``path_env`` is unused: tasks inherit the user's persistent
+    environment, but not variables set only in the installing shell — so a
+    ``CLAUDE_CONFIG_DIR`` in ``env`` is passed as ``run-due --claude-config-dir`` (an Exec
+    action cannot set variables, and a ``cmd /c set`` wrapper would open a console)."""
     del path_env
     who = escape(user if user is not None else current_user())
     command = escape(exe[0])
-    arguments = escape(subprocess.list2cmdline([*exe[1:], "run-due"]))
+    args = [*exe[1:], "run-due"]
+    ccd = (env or {}).get("CLAUDE_CONFIG_DIR")
+    if ccd:
+        args += ["--claude-config-dir", ccd]
+    arguments = escape(subprocess.list2cmdline(args))
     user_id = f"<UserId>{who}</UserId>" if who else ""
     return f"""<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="{_NS}">
@@ -85,7 +98,7 @@ def render(exe: list[str], *, path_env: str = "", user: str | None = None) -> st
 
 
 def install(exe: list[str]) -> str:
-    xml = render(task_exe(exe))
+    xml = render(task_exe(exe), env=_base.scheduler_env())
     fd, tmp = tempfile.mkstemp(prefix="worklens-task-", suffix=".xml")
     try:
         with os.fdopen(fd, "w", encoding="utf-16") as f:

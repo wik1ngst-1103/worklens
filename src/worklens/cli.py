@@ -7,6 +7,7 @@ always exits 0 (scheduler contract) and reports failures in its output and the l
 from __future__ import annotations
 
 import json
+import os
 import sys
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -442,8 +443,20 @@ def schedule_run(name: str, from_: FromOpt = None, to: ToOpt = None) -> None:
 
 
 @app.command("run-due")
-def run_due_cmd(as_json: JsonOpt = False) -> None:
+def run_due_cmd(
+    as_json: JsonOpt = False,
+    claude_config_dir: Annotated[
+        str | None,
+        typer.Option(
+            "--claude-config-dir",
+            hidden=True,
+            help="Set CLAUDE_CONFIG_DIR for this run (used by the Windows scheduled task).",
+        ),
+    ] = None,
+) -> None:
     """Deliver all due scheduled reports (called hourly by the OS scheduler)."""
+    if claude_config_dir:
+        os.environ["CLAUDE_CONFIG_DIR"] = claude_config_dir
     try:
         cfg = commands.load()
         conn = commands.open_store()

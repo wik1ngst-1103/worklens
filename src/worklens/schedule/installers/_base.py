@@ -57,3 +57,16 @@ def scheduler_path(*, sep: str = os.pathsep) -> str:
         if d not in out:
             out.append(d)
     return sep.join(out)
+
+
+# environment the job needs but would not inherit from the OS scheduler
+_CARRIED_ENV = ("CLAUDE_CONFIG_DIR",)
+
+
+def scheduler_env() -> dict[str, str]:
+    """Variables to set for the scheduled job, taken from the installing shell.
+
+    ``CLAUDE_CONFIG_DIR`` points Claude Code (and so ``claude -p`` auth and the transcript
+    directory) at a non-default location; systemd/cron/Task Scheduler do not see it.
+    """
+    return {k: v for k in _CARRIED_ENV if (v := os.environ.get(k))}

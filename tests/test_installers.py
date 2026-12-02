@@ -36,6 +36,7 @@ class FakeRun:
 
 @pytest.fixture(autouse=True)
 def fake_run(monkeypatch: pytest.MonkeyPatch) -> FakeRun:
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
     fake = FakeRun()
     monkeypatch.setattr(_base, "run_cmd", fake)
     return fake
@@ -363,3 +364,50 @@ def test_windows_is_installed(fake_run: FakeRun) -> None:
     assert fake_run.calls[-1][0] == ["schtasks", "/Query", "/TN", "WorkLens"]
     fake_run.handler = lambda _a, _i: (1, "", "ERROR: not found")
     assert windows_task.is_installed() is False
+
+
+# --- CLAUDE_CONFIG_DIR carried into the scheduled job (final review #4) --------------------
+
+CCD = "/home/u/my claude"
+
+
+def test_scheduler_env_only_when_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _base.scheduler_env() == {}
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", CCD)
+    assert _base.scheduler_env() == {"CLAUDE_CONFIG_DIR": CCD}
+
+
+def test_systemd_render_with_claude_config_dir() -> None:
+    service = systemd.render(EXE, path_env=PATH_ENV, env={"CLAUDE_CONFIG_DIR": CCD})[
+        "worklens.service"
+    ]
+    assert f'Environment="CLAUDE_CONFIG_DIR={CCD}"' in service
+    assert "CLAUDE_CONFIG_DIR" not in systemd.render(EXE, path_env=PATH_ENV)["worklens.service"]
+
+
+def test_systemd_install_emits_claude_config_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path))
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", CCD)
+    systemd.install(EXE)
+    service = (tmp_path / "systemd" / "user" / "worklens.service").read_text()
+    assert f'Environment="CLAUDE_CONFIG_DIR={CCD}"' in service
+
+
+def test_cron_render_with_claude_config_dir() -> None:
+    block = cron.render(EXE, path_env=PATH_ENV, env={"CLAUDE_CONFIG_DIR": CCD})
+    assert "CLAUDE_CONFIG_DIR='/home/u/my claude' PATH=" in block
+    assert block.count("CLAUDE_CONFIG_DIR=") == 2  # hourly + @reboot, per command
+
+
+def test_windows_render_with_claude_config_dir() -> None:
+    xml = windows_task.render(
+        [r"C:\py\pythonw.exe", "-m", "worklens"],
+        user="PC\\a",
+        env={"CLAUDE_CONFIG_DIR": r"D:\My Claude"},
+    )
+    root = ET.fromstring(xml.split("?>", 1)[1])
+    args = root.find("t:Actions/t:Exec/t:Arguments", NS)
+    assert args is not None
+    assert args.text == '-m worklens run-due --claude-config-dir "D:\\My Claude"'
