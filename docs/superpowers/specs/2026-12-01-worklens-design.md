@@ -285,6 +285,22 @@ Bố cục (đã thống nhất với người dùng):
 - Chỉ lưu tóm tắt + session brief đã redact vào DB, không lưu transcript nguyên văn.
 - README chính bằng tiếng Anh (OSS) + bản tiếng Việt; báo cáo mặc định tiếng Việt.
 
+### 11a. Quyết định bổ sung trong quá trình triển khai (2026-12-01 → 02)
+- Cờ `claude -p` đã xác minh (Claude Code 2.1.332): `-p --output-format json --tools "" --no-session-persistence --strict-mcp-config --safe-mode [--model] [--system-prompt]`. `--no-session-persistence` bắt buộc (tránh tự sinh transcript rồi tự ingest); không dùng `--bare` (tắt đăng nhập OAuth/gói của người dùng). Windows `.cmd`: chạy qua `cmd.exe /d /s /c`, system prompt đi qua stdin.
+- Bản ghi tiêu đề phiên thực tế là `type: "ai-title"` (hỗ trợ cả `aiTitle`); transcript subagent nằm ở `<slug>/<session>/subagents/*.jsonl`.
+- FTS: chuẩn hóa `đ→d` trước khi đưa vào FTS5 (`unicode61 remove_diacritics 2` không tách được "đ"), bảng FTS thường do code đồng bộ thay vì external-content + trigger.
+- Thời gian lưu dạng chuỗi UTC định dạng cố định; mọi phép tính đoạn hoạt động làm trên mốc UTC (đúng qua DST). Đoạn hoạt động được nối qua ranh giới các lần ingest (thời gian không phụ thuộc lúc chạy ingest).
+- Nhãn tuần theo ISO (ví dụ tuần 48/2026 = 23–29/11); ví dụ "24–30/11" trong plan là lỗi đánh máy.
+- Phụ thuộc thêm: `tzlocal`, `tzdata` (Windows). Biến môi trường `WORKLENS_CONFIG_DIR`, `WORKLENS_DATA_DIR` ghi đè thư mục cấu hình/dữ liệu.
+- Lịch: mốc bắt đầu chạy bù được neo lần đầu thấy lịch (meta `schedule_anchor:<name>`) để lịch thiếu `created_at` vẫn chạy; kỳ đã bị bỏ qua do vượt `catch_up_max` được ghi nhớ, không chạy lại/không báo lặp; thông báo lỗi Telegram chỉ gửi 1 lần khi chuyển sang `failed`; kỳ rỗng không tạo provider/LLM.
+- Cron: PATH đặt theo từng lệnh (không thêm dòng `PATH=` toàn cục làm ảnh hưởng job khác).
+- Anthropic provider cố định `base_url=https://api.anthropic.com` (không theo `ANTHROPIC_BASE_URL` ngầm) để đồng ý dữ liệu khớp đích thật.
+- Bằng chứng commit chỉ lấy theo email tác giả (`git.author_emails` hoặc email git toàn cục); không có email → không đưa commit (tránh lẫn công việc người khác).
+- Chế độ `--no-llm` luôn kèm phụ lục (phiên + commit) bất kể `sections.appendix`.
+- Kiểm thử MCP thật dùng client MCP (Python SDK) thay vì `claude mcp add` (không ghi cấu hình Claude Code của người dùng).
+- Tài liệu dùng URL repo tạm `https://github.com/OWNER/worklens` cho tới khi chọn tổ chức.
+- Đường dẫn Windows thực tế theo platformdirs: cấu hình và dữ liệu đều ở `%LOCALAPPDATA%\worklens\worklens` (spec §6.14 ghi `%APPDATA%\worklens\config.toml` — đã sửa theo thực tế). Tham số tool MCP là `from_date`/`to_date`. Cụm xác nhận đồng ý: `dong y` (vi) / `I agree` (en).
+
 ## 12. Để lại cho người xây dựng
 - Prompt cụ thể cho từng tầng digest, tinh chỉnh trên dữ liệu thật.
 - Chi tiết style PDF (màu, khoảng cách) — dễ đọc, trung tính, chuyên nghiệp.
