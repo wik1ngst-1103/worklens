@@ -589,3 +589,9 @@ def test_pdf_root_scrub_handles_trailing_dot() -> None:
     clean = _Clean(data)  # type: ignore[arg-type]
     assert clean.text("worked in /code/acme.") == "worked in acme."
     assert clean.text("cd /code/acme-old") == "cd /code/acme-old"
+
+
+def test_chart_labels_with_dollar_signs() -> None:
+    """Project names are plain text: '$' must not trigger matplotlib mathtext."""
+    rows = [("price$calc", 2.0), ("$x^{", 1.0), ("a $\\frac{1}$ b", 0.5)]
+    assert hours_by_project_png(rows, "en").startswith(b"\x89PNG")

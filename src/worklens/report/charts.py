@@ -34,7 +34,16 @@ def hours_by_project_png(rows: list[tuple[str, float]], lang: Lang) -> bytes:
     data = chart_rows(rows, lang)
     family = register_matplotlib()
     n = max(len(data), 1)
-    with rc_context({"font.family": family, "font.size": 9, "svg.hashsalt": "worklens"}):
+    # text.parse_math off: labels are project names (plain text); a '$' would otherwise
+    # start matplotlib mathtext and can abort report generation
+    with rc_context(
+        {
+            "font.family": family,
+            "font.size": 9,
+            "svg.hashsalt": "worklens",
+            "text.parse_math": False,
+        }
+    ):
         fig = Figure(figsize=(6.6, 0.9 + 0.38 * n), dpi=200)
         FigureCanvasAgg(fig)
         ax = fig.add_subplot(1, 1, 1)
