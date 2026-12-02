@@ -300,6 +300,10 @@ Bố cục (đã thống nhất với người dùng):
 - Kiểm thử MCP thật dùng client MCP (Python SDK) thay vì `claude mcp add` (không ghi cấu hình Claude Code của người dùng).
 - Tài liệu dùng URL repo tạm `https://github.com/OWNER/worklens` cho tới khi chọn tổ chức.
 - Đường dẫn Windows thực tế theo platformdirs: cấu hình và dữ liệu đều ở `%LOCALAPPDATA%\worklens\worklens` (spec §6.14 ghi `%APPDATA%\worklens\config.toml` — đã sửa theo thực tế). Tham số tool MCP là `from_date`/`to_date`. Cụm xác nhận đồng ý: `dong y` (vi) / `I agree` (en).
+- (Rà soát cuối) Chống gửi trùng: mỗi lịch nhớ mốc `schedule_delivered_through:<name>:<period>` (kết thúc UTC lớn nhất của kỳ đã gửi); dòng `reports` lưu thêm ngày địa phương của kỳ (schema v3) để khớp khi đổi múi giờ; `purge` giữ các dòng `reports` của lịch (không chứa nội dung phiên).
+- (Rà soát cuối) `deny_projects` so khớp glob không phân biệt hoa thường trên tên hoặc id, coi `\` và `/` như nhau — một hàm dùng chung (`projects.is_denied`).
+- (Rà soát cuối) `CLAUDE_CONFIG_DIR`: `init` lưu thành `claude_dir`; installer truyền biến cho job (systemd `Environment=`, cron theo lệnh, Windows `run-due --claude-config-dir`). `run-due` không đọc được cấu hình → ghi `logs/worklens.log` và (nếu có token ở env/keyring và chat id đã nhớ trong `run-due-state.json`) gửi 1 thông báo không chứa nội dung.
+- (Rà soát cuối) Khóa cache digest gồm tên provider (digest của LLM giả không dùng lại cho provider thật). Che giá trị header `Cookie`/`Set-Cookie` và `curl --cookie`.
 
 ## 12. Để lại cho người xây dựng
 - Prompt cụ thể cho từng tầng digest, tinh chỉnh trên dữ liệu thật.
