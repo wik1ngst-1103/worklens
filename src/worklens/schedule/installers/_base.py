@@ -3,11 +3,10 @@
 from __future__ import annotations
 
 import os
-import shutil
 import subprocess
 from pathlib import Path
 
-from worklens.llm.claude_cli import _common_locations
+from worklens.llm import locate_claude
 
 
 class InstallerError(Exception):
@@ -42,24 +41,13 @@ def run_checked(args: list[str], *, input: str | None = None) -> str:
     return proc.stdout or ""
 
 
-def find_claude() -> Path | None:
-    """The ``claude`` executable visible now (PATH, then the usual install locations)."""
-    found = shutil.which("claude")
-    if found:
-        return Path(found)
-    for loc in _common_locations():
-        if loc.is_file():
-            return loc
-    return None
-
-
 def scheduler_path(*, sep: str = os.pathsep) -> str:
     """PATH for the scheduled job: the dir of ``claude`` found now + standard dirs.
 
     systemd/cron start jobs with a minimal PATH, which usually lacks ``claude``.
     """
     dirs: list[str] = []
-    claude = find_claude()
+    claude = locate_claude()
     if claude is not None:
         dirs.append(str(claude.parent))
     dirs.append(str(Path.home() / ".local" / "bin"))

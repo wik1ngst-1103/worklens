@@ -219,6 +219,24 @@ def test_configured_path_missing_raises(tmp_path: Path) -> None:
         ClaudeCliProvider(cfg).complete("s", "u")
 
 
+def test_claude_not_found_is_a_typed_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from worklens.llm import ClaudeNotFound, locate_claude
+
+    monkeypatch.setattr(shutil, "which", lambda name: None)
+    monkeypatch.setattr(claude_cli_mod, "_common_locations", lambda: [tmp_path / "nope"])
+    assert locate_claude() is None
+    with pytest.raises(ClaudeNotFound, match="llm.claude_cli.path"):
+        ClaudeCliProvider(Config()).complete("s", "u")
+    cfg = Config()
+    cfg.llm.claude_cli.path = str(tmp_path / "missing-claude")
+    with pytest.raises(ClaudeNotFound):
+        ClaudeCliProvider(cfg).complete("s", "u")
+    found = tmp_path / "claude"
+    found.write_text("")
+    monkeypatch.setattr(claude_cli_mod, "_common_locations", lambda: [found])
+    assert locate_claude() == found
+
+
 def test_command_resolution_order(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     fake = FakeRun(stdout=_ok())
     monkeypatch.setattr(subprocess, "run", fake)

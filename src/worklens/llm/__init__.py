@@ -4,22 +4,27 @@ from worklens.llm.base import (
     CONFIRM_PHRASE,
     EXTERNAL_WARNING_EN,
     EXTERNAL_WARNING_VI,
+    ClaudeNotFound,
     ConsentRequired,
     LLMError,
     LLMProvider,
     confirmation_matches,
 )
+from worklens.llm.claude_cli import common_locations, locate_claude
 from worklens.llm.factory import consent_target, get_provider, record_consent
 
 __all__ = [
     "CONFIRM_PHRASE",
     "EXTERNAL_WARNING_EN",
     "EXTERNAL_WARNING_VI",
+    "ClaudeNotFound",
     "ConsentRequired",
     "LLMError",
     "LLMProvider",
+    "common_locations",
     "confirmation_matches",
     "consent_target",
     "get_provider",
+    "locate_claude",
     "record_consent",
 ]

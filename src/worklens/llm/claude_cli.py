@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from worklens.config import Config
-from worklens.llm.base import LLMError, safe_error_text
+from worklens.llm.base import ClaudeNotFound, LLMError, safe_error_text
 
 # argv on Windows is limited (~32k chars); longer system prompts travel on stdin instead.
 _MAX_ARGV_SYSTEM = 8000
@@ -52,6 +52,22 @@ def _common_locations() -> list[Path]:
             win.append(Path(localappdata) / "Programs" / "claude" / "claude.exe")
         locs = win + locs
     return locs
+
+
+def common_locations() -> list[Path]:
+    """Usual install locations of ``claude`` (checked after PATH)."""
+    return _common_locations()
+
+
+def locate_claude() -> Path | None:
+    """The ``claude`` executable visible now: PATH first, then the usual locations."""
+    found = shutil.which("claude")
+    if found:
+        return Path(found)
+    for loc in _common_locations():
+        if loc.is_file():
+            return loc
+    return None
 
 
 def _stdout_summary(stdout: str) -> str:
@@ -115,18 +131,15 @@ class ClaudeCliProvider:
         if self._cfg.path:
             path = Path(self._cfg.path).expanduser()
             if not path.is_file():
-                raise LLMError(
+                raise ClaudeNotFound(
                     f"llm.claude_cli.path points to a missing file: {self._cfg.path}. "
                     "Fix llm.claude_cli.path or unset it."
                 )
             return [str(path)], False
-        found = shutil.which("claude")
-        if found:
-            return [found], False
-        for loc in _common_locations():
-            if loc.is_file():
-                return [str(loc)], False
-        raise LLMError(_NOT_FOUND)
+        found = locate_claude()
+        if found is not None:
+            return [str(found)], False
+        raise ClaudeNotFound(_NOT_FOUND)
 
     def complete(self, system: str, user: str, *, json_schema: dict[str, Any] | None = None) -> str:
         # json_schema is not forwarded: output is validated by the pipeline instead.

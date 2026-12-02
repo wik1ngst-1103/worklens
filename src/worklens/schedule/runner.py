@@ -31,9 +31,8 @@ from zoneinfo import ZoneInfo
 from worklens import config as config_mod
 from worklens.config import Config, ScheduleConfig, default_output_dir
 from worklens.ingest.incremental import ingest_incremental
-from worklens.llm import ConsentRequired, LLMError, LLMProvider, get_provider
+from worklens.llm import ClaudeNotFound, ConsentRequired, LLMError, LLMProvider, get_provider
 from worklens.llm.base import safe_error_text
-from worklens.llm.claude_cli import _NOT_FOUND as CLAUDE_NOT_FOUND
 from worklens.notify.telegram import CAPTION_LIMIT, NotifyError, TelegramClient
 from worklens.periods import Lang, Period, periods_between, resolve_tz
 from worklens.redact import redact_text
@@ -49,6 +48,9 @@ log = logging.getLogger(__name__)
 LOG_MAX_BYTES = 1024 * 1024
 LOG_BACKUPS = 5
 SKIP_KEY = "schedule_skipped_until:{name}"
+ANCHOR_KEY = "schedule_anchor:{name}"
+ERROR_KEY = "run_error:{scope}"  # last notified run-level error kind; "" once a run succeeds
+GLOBAL_SCOPE = "*"
 NOT_CONFIGURED = "telegram not configured"
 
 _WEEKDAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
@@ -145,6 +147,14 @@ _MSG: dict[str, dict[str, str]] = {
             "⚠️ WorkLens «{name}»: đã bỏ qua {n} kỳ (vượt giới hạn chạy bù {cap} kỳ): "
             "{labels}.\nNếu cần, chạy: {command}"
         ),
+        "run_error": (
+            "⚠️ WorkLens «{name}»: lần chạy theo lịch gặp lỗi.\n"
+            "Nguyên nhân: {reason}\nWorkLens sẽ tự thử lại ở lần chạy sau."
+        ),
+        "reason.timezone": (
+            "múi giờ time.timezone không hợp lệ. Sửa bằng: worklens config set time.timezone "
+            "<tên IANA, ví dụ Asia/Ho_Chi_Minh>"
+        ),
         "reason.consent": (
             "chưa xác nhận đồng ý gửi dữ liệu tới nhà cung cấp LLM bên ngoài ({provider}). "
             "Chạy: worklens config set llm.provider {provider}"
@@ -169,6 +179,14 @@ _MSG: dict[str, dict[str, str]] = {
         "skipped": (
             "⚠️ WorkLens “{name}”: skipped {n} period(s) (over the catch-up limit of {cap}): "
             "{labels}.\nIf needed, run: {command}"
+        ),
+        "run_error": (
+            "⚠️ WorkLens “{name}”: the scheduled run hit an error.\n"
+            "Reason: {reason}\nWorkLens will retry on its next run."
+        ),
+        "reason.timezone": (
+            "time.timezone is not a valid time zone. Fix it with: worklens config set "
+            "time.timezone <IANA name, e.g. Europe/Berlin>"
         ),
         "reason.consent": (
             "sending data to the external LLM provider ({provider}) has not been confirmed. "
@@ -198,12 +216,21 @@ def _reason(exc: BaseException, cfg: Config, lang: Lang) -> str:
     msg = _MSG[lang]
     if isinstance(exc, ConsentRequired):
         return msg["reason.consent"].format(provider=cfg.llm.provider)
+    if isinstance(exc, ClaudeNotFound):
+        return msg["reason.claude_missing"]
     if isinstance(exc, LLMError):
-        text = str(exc)
-        if text == CLAUDE_NOT_FOUND or text.startswith("llm.claude_cli.path points to"):
-            return msg["reason.claude_missing"]
         return msg["reason.llm"]
     return msg["reason.internal"].format(kind=type(exc).__name__)
+
+
+def _parse_dt(raw: str | None) -> datetime | None:
+    if not raw:
+        return None
+    try:
+        dt = datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    return dt if dt.tzinfo is not None else dt.replace(tzinfo=UTC)
 
 
 def _dates(p: Period) -> str:
@@ -313,16 +340,18 @@ class _Run:
 
     def run(self, ingest: Ingest) -> RunSummary:
         log.info("run-due: start")
+        self.notifier = self._make_notifier()
         try:
             self.tz = resolve_tz(self.cfg.time.timezone)
         except ValueError as e:
             log.error("run-due: %s", e)
+            self._run_error(GLOBAL_SCOPE, "timezone", _MSG[self.lang]["reason.timezone"])
             return self.summary
+        self._run_ok(GLOBAL_SCOPE)
         try:
             ingest(self.conn, self.cfg)
         except Exception as e:
             log.error("run-due: ingest failed (%s); using stored data", type(e).__name__)
-        self.notifier = self._make_notifier()
         for sched in self.cfg.schedules:
             if not sched.enabled:
                 continue
@@ -336,10 +365,33 @@ class _Run:
                     safe_error_text(str(e)),
                 )
                 log.debug("schedule %s: traceback", sched.name, exc_info=True)
+                self._run_error(sched.name, type(e).__name__, _reason(e, self.cfg, self.lang))
+            else:
+                self._run_ok(sched.name)
         s = self.summary
         log.info("run-due: done (ran=%d failed=%d skipped=%d)",
                  len(s.ran), len(s.failed), len(s.skipped))  # fmt: skip
         return s
+
+    def _run_error(self, scope: str, kind: str, reason: str) -> None:
+        """Notify a run-level error once per (scope, kind) until a run of that scope succeeds."""
+        key = ERROR_KEY.format(scope=scope)
+        try:
+            if repo.get_meta(self.conn, key) == kind:
+                return
+            repo.set_meta(self.conn, key, kind)
+        except sqlite3.Error as e:
+            log.error("run-due: cannot record error state (%s)", type(e).__name__)
+        name = "run-due" if scope == GLOBAL_SCOPE else scope
+        self._notice(_MSG[self.lang]["run_error"].format(name=name, reason=reason))
+
+    def _run_ok(self, scope: str) -> None:
+        key = ERROR_KEY.format(scope=scope)
+        try:
+            if repo.get_meta(self.conn, key):
+                repo.set_meta(self.conn, key, "")
+        except sqlite3.Error as e:
+            log.error("run-due: cannot reset error state (%s)", type(e).__name__)
 
     def _make_notifier(self) -> Notifier | None:
         if not self.chat_id:
@@ -370,7 +422,8 @@ class _Run:
             row = repo.get_report_row(self.conn, sched.name, p.start, p.end)
             return row is not None and row.status in _DONE
 
-        run, skipped = due_periods(sched, self.now, self.tz, handled, self.cfg.catch_up_max)
+        anchored = sched.model_copy(update={"created_at": self._anchor(sched)})
+        run, skipped = due_periods(anchored, self.now, self.tz, handled, self.cfg.catch_up_max)
         if skipped:
             repo.set_meta(
                 self.conn,
@@ -412,14 +465,30 @@ class _Run:
             row.period_start.astimezone(self.tz), row.period_end.astimezone(self.tz), sched.period
         )
 
+    def _anchor(self, sched: ScheduleConfig) -> datetime:
+        """Start of catch-up: min(first time this schedule was seen, ``created_at``).
+
+        ``created_at`` defaults to "now" whenever the config lacks it (hand-written TOML,
+        no config file), which would make every period start after it; the persisted
+        first-seen anchor keeps those schedules working.
+        """
+        created = sched.created_at
+        if created.tzinfo is None:
+            created = created.astimezone()
+        key = ANCHOR_KEY.format(name=sched.name)
+        stored = _parse_dt(repo.get_meta(self.conn, key))
+        if stored is None:
+            log.warning("schedule %s: first seen; catch-up anchored at %s",
+                        sched.name, created.astimezone(UTC).isoformat())  # fmt: skip
+            repo.set_meta(self.conn, key, created.astimezone(UTC).isoformat())
+            return created
+        if created < stored:
+            repo.set_meta(self.conn, key, created.astimezone(UTC).isoformat())
+            return created
+        return stored
+
     def _skip_mark(self, sched: ScheduleConfig) -> datetime | None:
-        raw = repo.get_meta(self.conn, SKIP_KEY.format(name=sched.name))
-        if raw is None:
-            return None
-        try:
-            return datetime.fromisoformat(raw)
-        except ValueError:
-            return None
+        return _parse_dt(repo.get_meta(self.conn, SKIP_KEY.format(name=sched.name)))
 
     def _record(self, sched: ScheduleConfig, period: Period, status: str) -> None:
         item = RunItem(sched.name, period, status)
@@ -468,8 +537,11 @@ class _Run:
             rid, previous = row.id, row.status
 
         try:
-            provider = self.provider_factory(self.cfg)
             ids, names = self._projects(sched)
+            if not self._has_activity(period, ids):  # empty period: no LLM, no provider
+                self._record(sched, period, self._deliver_empty(rid, sched, period))
+                return
+            provider = self.provider_factory(self.cfg)
             data = build_report(self.conn, self.cfg, period, ids, provider=provider, now=self.now)
             if not data.projects:
                 self._record(sched, period, self._deliver_empty(rid, sched, period))
@@ -500,6 +572,19 @@ class _Run:
             if any(w in (r.name, r.id) or fnmatch.fnmatchcase(r.name, w) for w in sched.projects)
         ]
         return [r.id for r in refs], [r.name for r in refs] or list(sched.projects)
+
+    def _has_activity(self, period: Period, ids: list[str] | None) -> bool:
+        """Whether any selected, non-denied project has activity in ``period`` (as the builder
+        counts it: segments overlapping the period)."""
+        deny = self.cfg.projects.deny_projects
+        for ref in repo.list_projects(self.conn):
+            if ids is not None and ref.id not in ids:
+                continue
+            if any(fnmatch.fnmatch(ref.name, p) or fnmatch.fnmatch(ref.id, p) for p in deny):
+                continue
+            if repo.segments_in(self.conn, period.start, period.end, ref.id):
+                return True
+        return False
 
     def _deliver_empty(self, rid: int, sched: ScheduleConfig, period: Period) -> str:
         if not self.cfg.notify.send_empty:

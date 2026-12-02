@@ -18,6 +18,10 @@ class ConsentRequired(LLMError):
     """An external provider is configured but the user has not (re)confirmed consent."""
 
 
+class ClaudeNotFound(LLMError):
+    """No Claude Code CLI executable was found (PATH, usual locations or configured path)."""
+
+
 class LLMProvider(Protocol):
     name: str
 

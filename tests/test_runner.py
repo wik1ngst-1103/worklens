@@ -614,3 +614,142 @@ def test_lock_held_by_other_process(tmp_path: Path) -> None:
         proc.wait(timeout=10)
     with run_lock.acquire(path) as held:
         assert held is True
+
+
+# --- fix round 1: anchors, run-level error notices, empty periods without LLM ------------
+
+
+def _write_toml(path: Path, tmp_path: Path, *, with_schedule: bool) -> None:
+    import tomli_w
+
+    data: dict[str, Any] = {
+        "time": {"timezone": TZ_NAME},
+        "telegram": {"chat_id": "42"},
+        "report": {"output_dir": str(tmp_path / "out")},
+        "git": {"author_emails": ["me@example.com"]},
+    }
+    if with_schedule:  # hand-written schedule: no created_at
+        data["schedules"] = [{"name": "weekly", "period": "week", "at": "08:30", "weekday": "mon"}]
+    path.write_bytes(tomli_w.dumps(data).encode("utf-8"))
+
+
+@pytest.mark.parametrize("with_schedule", [True, False], ids=["hand-written", "default"])
+def test_schedule_without_created_at_is_anchored_at_first_run(
+    tmp_path: Path, conn: sqlite3.Connection, with_schedule: bool
+) -> None:
+    from freezegun import freeze_time
+
+    from worklens.config import load_config
+
+    add_session(conn, A, L(11, 17, 9))
+    path = tmp_path / "config.toml"
+    _write_toml(path, tmp_path, with_schedule=with_schedule)
+    run = Runner(tmp_path, conn, Config())
+    for moment in (L(11, 22, 22, 30), L(11, 22, 23, 30)):  # hourly runs before the week ends
+        with freeze_time(moment):
+            run.cfg = load_config(path)
+        assert run.cfg.schedules[0].created_at == moment  # defaulted to "now" on each load
+        assert run(moment).ran == []
+    with freeze_time(L(11, 23, 9)):
+        run.cfg = load_config(path)
+    summary = run(L(11, 23, 9))
+    assert [i.period for i in summary.ran] == [week(11, 16)]
+    assert status_of(conn, week(11, 16)) == "sent"
+    log = (tmp_path / "data" / "logs" / "worklens.log").read_text(encoding="utf-8")
+    assert log.count("first seen") == 1
+
+
+def test_anchor_is_min_of_stored_and_configured(tmp_path: Path, conn: sqlite3.Connection) -> None:
+    key = "schedule_anchor:weekly"
+    # stored anchor earlier than created_at: the stored one wins (and is kept)
+    repo.set_meta(conn, key, L(10, 1).astimezone(UTC).isoformat())
+    cfg = make_cfg(tmp_path, created=L(11, 18))
+    cfg.catch_up_max = 20
+    cfg.notify.send_empty = False
+    run = Runner(tmp_path, conn, cfg)
+    summary = run(L(11, 23, 9))
+    assert summary.ran[0].period == week(9, 28)
+    assert len(summary.ran) == 8
+    assert repo.get_meta(conn, key) == L(10, 1).astimezone(UTC).isoformat()
+    # created_at earlier than the stored anchor: the anchor moves back to it
+    cfg2 = make_cfg(tmp_path, created=L(8, 1), name="other")
+    cfg2.catch_up_max = 1
+    repo.set_meta(conn, "schedule_anchor:other", L(11, 18).astimezone(UTC).isoformat())
+    Runner(tmp_path, conn, cfg2)(L(11, 23, 9))
+    assert repo.get_meta(conn, "schedule_anchor:other") == L(8, 1).astimezone(UTC).isoformat()
+
+
+def test_invalid_timezone_notifies_once_until_fixed(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    cfg = make_cfg(tmp_path, created=L(11, 18))
+    cfg.time.timezone = "Mars/Olympus_Mons"
+    run = Runner(tmp_path, conn, cfg)
+    assert run(L(11, 23, 9)) == RunSummary([], [], [])
+    assert len(run.telegram.messages) == 1
+    assert "time.timezone" in run.telegram.messages[0][1]
+    run(L(11, 23, 10))
+    assert len(run.telegram.messages) == 1  # once only
+    cfg.time.timezone = TZ_NAME
+    run(L(11, 23, 11))  # succeeds (empty week) and resets the error state
+    assert len(run.telegram.messages) == 2
+    cfg.time.timezone = "Mars/Olympus_Mons"
+    run(L(11, 23, 12))
+    assert len(run.telegram.messages) == 3  # a new occurrence is notified again
+
+
+def test_unexpected_schedule_error_notifies_once(
+    tmp_path: Path, conn: sqlite3.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = repo.reports_with_status
+    broken = {"on": True}
+
+    def flaky(conn: sqlite3.Connection, name: str, status: str) -> list[repo.ReportRow]:
+        if broken["on"]:
+            raise sqlite3.OperationalError(f"disk I/O error near {ROOT}")
+        return real(conn, name, status)
+
+    monkeypatch.setattr("worklens.store.repo.reports_with_status", flaky)
+    run = Runner(tmp_path, conn, make_cfg(tmp_path, created=L(11, 18)))
+    run(L(11, 23, 9))
+    assert len(run.telegram.messages) == 1
+    text = run.telegram.messages[0][1]
+    assert "weekly" in text and "OperationalError" in text
+    assert_no_session_content(text)
+    assert "disk I/O" not in text  # the exception message is not sent
+    run(L(11, 23, 10))
+    assert len(run.telegram.messages) == 1
+    broken["on"] = False
+    run(L(11, 23, 11))  # works: empty-week message, error state reset
+    assert len(run.telegram.messages) == 2
+    broken["on"] = True
+    run(L(11, 23, 12))
+    assert len(run.telegram.messages) == 3
+
+
+def test_empty_period_skips_llm_even_without_consent(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    from worklens.llm import get_provider
+
+    cfg = make_cfg(tmp_path, created=L(11, 18))
+    cfg.llm.provider = "anthropic"  # external, no consent
+    run = Runner(tmp_path, conn, cfg)
+    run.provider_factory = get_provider
+    summary = run(L(11, 23, 9))
+    assert status_of(conn, week(11, 16)) == "empty_sent"
+    assert summary.failed == [] and summary.ran[0].status == "empty_sent"
+    assert len(run.telegram.messages) == 1
+    assert "Không có hoạt động" in run.telegram.messages[0][1]
+
+
+def test_activity_only_in_denied_project_counts_as_empty(
+    tmp_path: Path, conn: sqlite3.Connection
+) -> None:
+    add_session(conn, B, L(11, 17, 9))
+    cfg = make_cfg(tmp_path, created=L(11, 18))
+    cfg.projects.deny_projects = ["data-*"]
+    run = Runner(tmp_path, conn, cfg)
+    run(L(11, 23, 9))
+    assert status_of(conn, week(11, 16)) == "empty_sent"
+    assert run.provider.calls == []

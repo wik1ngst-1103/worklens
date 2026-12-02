@@ -296,9 +296,7 @@ def test_scheduler_path_includes_claude_dir(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     claude = tmp_path / "node" / "bin" / "claude"
-    monkeypatch.setattr(
-        _base.shutil, "which", lambda name: str(claude) if name == "claude" else None
-    )
+    monkeypatch.setattr(_base, "locate_claude", lambda: claude)
     monkeypatch.setattr(_base.Path, "home", staticmethod(lambda: tmp_path / "home"))
     path = _base.scheduler_path(sep=":")
     parts = path.split(":")
