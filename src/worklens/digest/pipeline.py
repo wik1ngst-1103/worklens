@@ -51,7 +51,8 @@ _RETRY_NOTE = (
 _MAX_ERROR_CHARS = 1000
 
 _FENCE_RE = re.compile(r"```(?:json|JSON)?[ \t]*\r?\n?(.*?)```", re.DOTALL)
-_URL_RE = re.compile(r"https?://[^\s\"'<>()\[\]{}]+")
+# "[REDACTED]" may sit inside a URL (redacted query values); keep it so citations match.
+_URL_RE = re.compile(r"https?://(?:\[REDACTED\]|[^\s\"'<>()\[\]{}])+")
 _HEX_RE = re.compile(r"[0-9a-f]{7,40}")
 _EVIDENCE_LABEL_RE = re.compile(r"^(?:commit|sha|session(?:_id)?|url)\s*[:#]?\s+", re.IGNORECASE)
 
@@ -107,14 +108,19 @@ class _ParseError(Exception):
     pass
 
 
-def _extract_json(raw: str) -> str:
+def _json_candidates(raw: str) -> list[str]:
+    """Fenced block first, then the first-``{``-to-last-``}`` span (a ``` inside a JSON
+    string ends the fence match early, so the span is always tried as well)."""
+    out: list[str] = []
     m = _FENCE_RE.search(raw)
     if m and "{" in m.group(1):
-        return m.group(1).strip()
+        out.append(m.group(1).strip())
     start, end = raw.find("{"), raw.rfind("}")
-    if start < 0 or end <= start:
+    if start >= 0 and end > start and raw[start : end + 1] not in out:
+        out.append(raw[start : end + 1])
+    if not out:
         raise _ParseError("no JSON object found in the answer")
-    return raw[start : end + 1]
+    return out
 
 
 def _validation_summary(e: ValidationError) -> str:
@@ -126,10 +132,18 @@ def _validation_summary(e: ValidationError) -> str:
 
 
 def _parse(raw: str, model: type[M]) -> M:
-    try:
-        data = json.loads(_extract_json(raw))
-    except json.JSONDecodeError as e:
-        raise _ParseError(f"invalid JSON ({e.msg} at line {e.lineno} column {e.colno})") from None
+    data: Any = None
+    first_error: json.JSONDecodeError | None = None
+    for text in _json_candidates(raw):
+        try:
+            data = json.loads(text)
+            break
+        except json.JSONDecodeError as e:
+            first_error = first_error or e
+    else:
+        assert first_error is not None
+        err = first_error
+        raise _ParseError(f"invalid JSON ({err.msg} at line {err.lineno} column {err.colno})")
     if not isinstance(data, dict):
         raise _ParseError("the answer is not a JSON object")
     try:
@@ -287,9 +301,10 @@ class _Ctx:
         )
         root = self.root
         if root and root in text:  # roots outside the known path prefixes
-            for sep in ("/", "\\"):
-                text = text.replace(root + sep, "")
-            text = text.replace(root, self.project.name)
+            esc = re.escape(root)
+            text = re.sub(esc + r"[\\/]+", "", text)  # paths under the root -> relative
+            # the bare root only at a boundary, so siblings like <root>xyz stay intact
+            text = re.sub(esc + r"(?=$|[^\w.-])", lambda _m: self.project.name, text)
         return text
 
     @property
@@ -678,8 +693,20 @@ def build_period_summary(
     lang: Lang,
     *,
     hours: Mapping[str, float] | None = None,
+    redact_opts: RedactOpts | None = None,
 ) -> PeriodSummary:
-    """Executive summary + next-period plan over all project digests of a report."""
+    """Executive summary + next-period plan over all project digests of a report.
+
+    ``hours`` maps project names (as in ``ProjectDigest.project``) to active hours.
+    ``redact_opts`` (the user's ``cfg.redact``) applies to the prompt and the output.
+    """
+    opts = redact_opts or RedactOpts()
+
+    def red(text: str) -> str:
+        return redact_text(
+            text, extra_patterns=opts.extra_patterns, redact_emails=opts.redact_emails
+        )
+
     if not digests:
         return PeriodSummary(executive_summary="", next_period_plan=[])
     data: list[dict[str, Any]] = []
@@ -708,7 +735,7 @@ def build_period_summary(
         schema=_schema_text(PERIOD_SUMMARY_JSON_SCHEMA),
         **common,
     )
-    user = redact_text(
+    user = red(
         _render(
             "period_summary.j2",
             part="user",
@@ -719,4 +746,4 @@ def build_period_summary(
         )
     )
     s = _ask(provider, system, user, PeriodSummary, PERIOD_SUMMARY_JSON_SCHEMA)
-    return _redact_model(s, redact_text)
+    return _redact_model(s, red)

@@ -216,7 +216,7 @@ def test_cache_invalidated_when_input_changes(conn, commits) -> None:
 
 def test_invalid_json_retried_once_then_error(conn, commits) -> None:
     seed(conn, mk_brief(S1, L(11, 3, 10)))
-    fake = FakeProvider(["not json at all", '{"features": [{"name": "x", "status": "wip"}]'])
+    fake = FakeProvider(["not json at all", '{"features": [{"name": "x", "status": "done"}]'])
     with pytest.raises(LLMError, match="after retry"):
         build(conn, fake)
     assert len(fake.calls) == 2
@@ -229,11 +229,11 @@ def test_invalid_json_retried_once_then_error(conn, commits) -> None:
 
 def test_schema_violation_retried_then_ok(conn, commits) -> None:
     seed(conn, mk_brief(S1, L(11, 3, 10)))
-    bad = digest_json(features=[{"name": "x", "status": "wip", "evidence": [S1]}])
+    bad = digest_json(features=[{"status": "done", "evidence": [S1]}])  # no name
     fake = FakeProvider([bad, FULL])
     d = build(conn, fake)
     assert d is not None and len(fake.calls) == 2
-    assert "status" in fake.calls[1].user.split("Return ONLY valid JSON")[0][-1200:]
+    assert "name" in fake.calls[1].user.split("Return ONLY valid JSON")[0][-1200:]
 
 
 def test_fenced_json_accepted(conn, commits) -> None:
@@ -503,3 +503,99 @@ def test_data_cannot_close_its_block(conn, commits) -> None:
     fake = FakeProvider(responder=echo_responder)
     build(conn, fake)
     assert fake.calls[0].user.count("</briefs>") == 1
+
+
+def test_lenient_schema_avoids_retry(conn, commits) -> None:
+    seed(conn, mk_brief(S1, L(11, 3, 10)))
+    raw = json.dumps(
+        {
+            "features": [
+                {"name": "a", "status": "wip", "evidence": [S1]},
+                {"name": "b", "status": "Completed", "evidence": [S1]},
+                {"name": "c", "status": "In progress", "evidence": [S1]},
+            ]
+        }
+    )  # no "project", unknown statuses
+    fake = FakeProvider([raw])
+    d = build(conn, fake)
+    assert len(fake.calls) == 1
+    assert d is not None and d.project == "shop-api"
+    assert [f.status for f in d.features] == ["in_progress", "done", "in_progress"]
+    assert ProjectDigest.model_validate({}).project == ""
+
+
+def test_fence_parse_falls_back_to_brace_span(conn, commits) -> None:
+    seed(conn, mk_brief(S1, L(11, 3, 10)))
+    body = digest_json(
+        features=[
+            {
+                "name": "Docs",
+                "status": "done",
+                "description": "wrote ```bash``` examples",
+                "evidence": [S1],
+            }
+        ]
+    )
+    fake = FakeProvider([f"```json\n{body}\n```"])
+    d = build(conn, fake)
+    assert len(fake.calls) == 1
+    assert d is not None and d.features[0].description == "wrote ```bash``` examples"
+
+
+def test_redacted_url_citation_is_valid_evidence(conn, commits) -> None:
+    secret_url = "https://x.io/a?token=abc123secretvalue&page=2"
+    cited = "https://x.io/a?token=[REDACTED]&page=2"
+    seed(conn, mk_brief(S1, L(11, 3, 10), research=["WebFetch: " + secret_url]))
+    fake = FakeProvider([digest_json(research=[{"topic": "api docs", "evidence": [cited]}])])
+    d = build(conn, fake)
+    assert "abc123secretvalue" not in fake.calls[0].user
+    assert d is not None and [r.topic for r in d.research] == ["api docs"]
+    assert d.research[0].evidence == [cited]
+
+
+def test_root_scrub_respects_path_boundaries(tmp_path: Path, commits) -> None:
+    conn = connect(tmp_path / "s.db")
+    root = "/code/x"
+    project = ProjectRef(root, "acme")
+    seed(
+        conn,
+        mk_brief(
+            S1,
+            L(11, 3, 10),
+            project_id=root,
+            commands=["ls /code/x/src/main.py /code/xyz/file", "cd /code/x"],
+        ),
+    )
+    fake = FakeProvider(responder=echo_responder)
+    build_project_digest(
+        conn, fake, project, WEEK, lang="en", budget_tokens=60000, author_emails=[]
+    )
+    user = fake.calls[0].user
+    assert "acmeyz" not in user
+    assert "/code/xyz/file" in user
+    assert "ls src/main.py" in user
+    assert "cd acme" in user
+    conn.close()
+
+
+def test_period_summary_honours_redact_opts() -> None:
+    d = ProjectDigest(
+        project="ACME-Phoenix",
+        domain="Web",
+        scope="client work",
+        next_steps=["mail lead@client.example"],
+    )
+    payload = json.dumps(
+        {
+            "executive_summary": "Worked on ACME-Phoenix for lead@client.example.",
+            "next_period_plan": ["Ship ACME-Phoenix"],
+        }
+    )
+    fake = FakeProvider([payload])
+    opts = RedactOpts(extra_patterns=(r"ACME-\w+",), redact_emails=True)
+    s = build_period_summary(fake, [d], WEEK, "en", hours={"ACME-Phoenix": 3.0}, redact_opts=opts)
+    user = fake.calls[0].user
+    assert "ACME-Phoenix" not in user and "lead@client.example" not in user
+    assert '"hours": 3.0' in user  # hours still matched by the raw project name
+    blob = s.model_dump_json()
+    assert "ACME-Phoenix" not in blob and "lead@client.example" not in blob

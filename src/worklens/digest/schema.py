@@ -7,6 +7,15 @@ from typing import Any, Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 Status = Literal["done", "in_progress", "planned"]
+_STATUSES = frozenset({"done", "in_progress", "planned"})
+_STATUS_ALIASES = {
+    "completed": "done",
+    "complete": "done",
+    "finished": "done",
+    "todo": "planned",
+    "to_do": "planned",
+    "not_started": "planned",
+}
 
 
 class _Lenient(BaseModel):
@@ -30,9 +39,11 @@ class Feature(_Lenient):
     @field_validator("status", mode="before")
     @classmethod
     def _norm_status(cls, v: Any) -> Any:
-        if isinstance(v, str):
-            return v.strip().lower().replace(" ", "_").replace("-", "_")
-        return v
+        """Map synonyms; any other value becomes "in_progress" instead of failing (A5)."""
+        if not isinstance(v, str):
+            return "in_progress"
+        s = v.strip().lower().replace(" ", "_").replace("-", "_")
+        return _STATUS_ALIASES.get(s, s if s in _STATUSES else "in_progress")
 
 
 class Bugfix(_Lenient):
@@ -57,7 +68,7 @@ class Research(_Lenient):
 
 
 class ProjectDigest(_Lenient):
-    project: str
+    project: str = ""  # the pipeline overwrites it with the project name
     domain: str = ""
     scope: str = ""
     features: list[Feature] = Field(default_factory=list)
